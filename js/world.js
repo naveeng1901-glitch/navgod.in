@@ -3696,7 +3696,7 @@ export class Museum {
           Z.k = Math.min(4, Math.max(1, pin.k * d / Math.max(20, pin.d)));
           Z.x = pin.zx + (pin.mx - mx) / innerWidth / Z.k + (pin.mx / innerWidth - .5) * (1 / pin.k - 1 / Z.k); Z.y = pin.zy + (pin.my - my) / innerHeight / Z.k + (pin.my / innerHeight - .5) * (1 / pin.k - 1 / Z.k); apply(); }
         else if (P.size === 1 && Z.k > 1) { Z.x -= (e.clientX - px) / innerWidth / Z.k; Z.y -= (e.clientY - py) / innerHeight / Z.k; apply(); if (down) down.moved = true; } });
-      const up = e => { P.delete(e.pointerId); if (P.size < 2) pin = null; };
+      const up = e => { P.delete(e.pointerId); if (P.size < 2) pin = null; if (P.size === 0 && Z.k > 1.15) this.sharpenAt?.(); };   // (2026-11-29, his ask: zooming in always makes the art sharp)
       c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
       addEventListener('resize', () => apply());
     }
@@ -4569,9 +4569,11 @@ export class Museum {
       .concat(m.uniforms?.uMap?.value ? [[m.uniforms.uMap.value, t => (m.uniforms.uMap.value = t)]] : []);
     for (const r of roots) r.traverse(o => { for (const m of [].concat(o.material || [])) if (m) for (const [t, set] of slots(m)) {
       const src = t.userData?.sharpSrc || t.userData?.fullSrc; if (!src || seen.has(t)) continue; seen.add(t);
-      if (DEVICE.mobile && this._sharpTex.length >= 3) continue;   // (phones: the three pictures nearest the work at most: full-size pictures are big in a phone's memory)
+      if (DEVICE.mobile && this._sharpTex.length >= 6) continue;   // (phones: the six pictures nearest the work, each decoded at 1536 px: sharp to read, and the same memory as three at 2048)
       const rec = { t, set, nt: null, cancel: false }; this._sharpTex.push(rec);
-      const L = this._sharpL || (this._sharpL = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }));
+      let L = this._sharpL || (this._sharpL = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }));
+      if (DEVICE.mobile) { const i0 = t.image || t.mipmaps?.[0] || {}, w0 = i0.width || 0, h0 = i0.height || 0;   // (phones: decoded straight to 1536 px on its long side)
+        if (w0 && h0) { const k = 1536 / Math.max(w0, h0); L = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', resizeWidth: Math.round(w0 * k), resizeHeight: Math.round(h0 * k), resizeQuality: 'high' }); } }
       const done = img => { if (rec.cancel) { try { img.close?.(); } catch (e) {} return; }
         const nt = new THREE.Texture(img); nt.flipY = false; nt.colorSpace = t.colorSpace; nt.wrapS = t.wrapS; nt.wrapT = t.wrapT; nt.repeat.copy(t.repeat); nt.offset.copy(t.offset);
         nt.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); nt.needsUpdate = true;
@@ -4579,6 +4581,20 @@ export class Museum {
       if (t.userData.sharpSrc) { DEVICE.raw = true; try { L.load(t.userData.sharpSrc, done, undefined, () => {}); } finally { DEVICE.raw = false; } }
       else loadFull(L, t.userData.fullSrc, done, () => {});
     } });
+  }
+  sharpenAt() {   // the artwork at the centre of a pinch-zoom: its original picture streamed in, even if it was not among the stop's nearest six
+    const rc = this._zrc || (this._zrc = new THREE.Raycaster()); rc.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    const here = this.halls?.[this.place]?.group || this.scene, cands = [];
+    here.traverse(o => { if (o.isMesh && o.visible && [].concat(o.material).some(m => (m?.map || m?.uniforms?.uMap?.value)?.userData?.sharpSrc)) cands.push(o); });
+    const hit = rc.intersectObjects(cands, false)[0]; if (!hit) return;
+    const o = hit.object, have = new Set((this._sharpTex || []).map(r => r.t));
+    for (const m of [].concat(o.material)) { const slot = m.uniforms?.uMap?.value ? ['u', m.uniforms.uMap.value] : m.map ? ['m', m.map] : null; if (!slot) continue;
+      const [kind, t] = slot, src = t.userData?.sharpSrc; if (!src || have.has(t)) continue;
+      const set = kind === 'u' ? (x => (m.uniforms.uMap.value = x)) : (x => (m.map = x)), rec = { t, set, nt: null, cancel: false }; (this._sharpTex ||= []).push(rec);
+      const L = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
+      DEVICE.raw = true; try { L.load(src, img => { if (rec.cancel) { try { img.close?.(); } catch (e) {} return; }
+        const nt = new THREE.Texture(img); nt.flipY = false; nt.colorSpace = t.colorSpace; nt.wrapS = t.wrapS; nt.wrapT = t.wrapT; nt.repeat.copy(t.repeat); nt.offset.copy(t.offset); nt.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); nt.needsUpdate = true;
+        try { this.renderer.initTexture(nt); } catch (e) {} rec.nt = nt; set(nt); }, undefined, () => {}); } finally { DEVICE.raw = false; } }
   }
   /* ?stats: a small panel with the loading stages and the live numbers (to read off a phone in a screenshot) */
   mark(name) { (this._marks || (this._marks = [])).push([name, performance.now() / 1000]); }
