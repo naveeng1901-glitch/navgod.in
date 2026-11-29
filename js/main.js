@@ -39,7 +39,7 @@ if (fromHeart || toRotunda) history.replaceState(null, '', location.pathname + l
 // canvases draw text, so the fonts must be ready first
 await Promise.race([
   Promise.all(['300 80px Fraunces', '500 80px Fraunces', '600 80px Fraunces', '600 40px Inter', '500 40px Inter', '800 80px Inter', 'italic 400 40px "Instrument Serif"', '600 40px "Bodoni Moda"', '500 40px "Bodoni Moda"', '500 40px "Hanken Grotesk"'].map(f => document.fonts.load(f))),
-  wait(2500),
+  wait(1200),   // (2026-11-29: was 2.5 s; the fonts are normally in well before)
 ]).catch(() => {});
 
 /* ---------- the map: the museum as a vein system ---------- */
