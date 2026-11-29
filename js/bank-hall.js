@@ -32,7 +32,7 @@ function marble(c, w, h, { base, cloud, vein, soft, gold, nv = 26 }) {
 
 export function bankSteps(world, hall, HALL_H) {
   const g = hall.group, W = hall.W, z0 = -hall.L / 2, z1 = z0 + 15.9, xw = W / 2;
-  const low = world.gpu.tier === 'low', S = low || world.isMobile ? .5 : 1;   // (phones too, 2026-11-29: half-size drawn textures, a quarter of the memory)   // built-in graphics: half-size canvases
+  const low = world.gpu.tier === 'low', S = world.isMobile ? .38 : low ? .5 : 1;   // (phones too, 2026-11-29: half-size drawn textures, a quarter of the memory)   // built-in graphics: half-size canvases
   const K = world.benchKit(); world.deskMats(K); const { lit } = K;
   const brass = K.brassM, black = K.blackM;
   const shade = (kind, w, d, a, x, z) => { const s = world.shadowMesh(kind, w, d, a); s.rotation.x = -Math.PI / 2; s.position.set(x, .012, z); g.add(s); return s; };
@@ -257,7 +257,7 @@ export function bankSteps(world, hall, HALL_H) {
           }
           for (const x of [0, w - 10 * S]) { c.fillStyle = '#7a5a26'; c.fillRect(x, 0, 10 * S, h); }
           backT.needsUpdate = true; world.prepTick?.(); };
-        let left = pics.length; pics.forEach((u, i) => { const im = new Image(); im.onload = im.onerror = () => { ims[i] = im; if (--left === 0) draw(); }; im.src = u; }); }
+        let left = pics.length; (world.afterEntry ? world.afterEntry() : Promise.resolve()).then(() => pics.forEach((u, i) => { const im = new Image(); im.onload = im.onerror = () => { ims[i] = im; if (--left === 0) draw(); }; im.src = u; })); }
       const roomU = { uBox: { value: boxes }, uBack: { value: backT }, uFloor: { value: vfloor }, uCam: { value: new THREE.Vector3() }, uW: { value: 3.4 }, uH: { value: 3.5 }, uD: { value: 3.6 }, uY0: { value: -VY } };
       const roomM = new THREE.ShaderMaterial({ uniforms: roomU,
         vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

@@ -29,7 +29,7 @@ const DIE_OVER = { altura: 'altura', cheese: 'cheese', playable: 'playable' };
 
 export function studioSteps(world, hall, HALL_H, PLINTHS) {
   const g = hall.group, L = hall.L, xw = 4.47, z0 = -L / 2, z1 = 13.46;   // the baked walls stand at x ±4.50 and the end wall at z 13.48
-  const low = world.gpu.tier === 'low', S = low || world.isMobile ? .5 : 1;   // (phones too, 2026-11-29: half-size drawn textures, a quarter of the memory)
+  const low = world.gpu.tier === 'low', S = world.isMobile ? .38 : low ? .5 : 1;   // (phones too, 2026-11-29: half-size drawn textures, a quarter of the memory)
   const K = world.benchKit(); world.deskMats(K); const { lit } = K, brass = K.brassM, black = K.blackM;
   const add = (geo, m, x, y, z, parent = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
   const box = (w, h, d, col, m, x, y, z, parent) => add(lit(new THREE.BoxGeometry(w, h, d), col), m, x, y, z, parent);

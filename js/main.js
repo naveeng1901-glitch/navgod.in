@@ -108,7 +108,7 @@ const ui = {
   },
   progress(p) {
     window.__loadP = Math.max(window.__loadP || 0, p);
-    if (window.navgod && window.navgod.allReady) window.__loadP = 1;   // (ready to enter: the rest keeps loading inside)
+    if (window.navgod && (window.navgod.allReady || window.navgod.entryReady)) window.__loadP = 1;   // (ready to enter: the rest keeps loading inside)
     p = window.__loadP;   // never runs backwards
     const b = $('#enter-btn'); if (!b) return;
     b.style.setProperty('--p', p.toFixed(3));
@@ -538,8 +538,8 @@ if (toRotunda) {
   if (intro) {
     $('#intro-ui').classList.add('waiting'); const t0 = performance.now(), gaveUp = () => performance.now() - t0 > 45000;
     // the waiting room: a visitor pass that gets a stamp per hall, butterflies to catch, letters to throw (until the museum is ready)
-    const waiting = createLoader({ progress: () => window.__loadP || 0, ready: () => museum.allReady || gaveUp(), sound,   /* (2026-11-29: the plan stays until EVERYTHING is in, so the name hands straight over to 'Enter': no 'Preparing the museum' wait after it) */ lineAt: () => morph && morph.lineAt && morph.lineAt() });
-    morph = playNameMorph(intro.layout, { sound, view: intro.view, quietHold: true, lineReady: true, swarm: true, onGuide: (gx, gy) => cursor.arrive(gx, gy), hold: () => (!museum.allReady && !gaveUp()) || waiting.active, progress: () => window.__loadP || 0, onDone: () => $('#intro-ui').classList.remove('waiting') });
+    const waiting = createLoader({ progress: () => window.__loadP || 0, ready: () => museum.allReady || museum.entryReady || gaveUp(), sound,   /* (2026-11-29: the plan stays until EVERYTHING is in, so the name hands straight over to 'Enter': no 'Preparing the museum' wait after it) */ lineAt: () => morph && morph.lineAt && morph.lineAt() });
+    morph = playNameMorph(intro.layout, { sound, view: intro.view, quietHold: true, lineReady: true, swarm: true, onGuide: (gx, gy) => cursor.arrive(gx, gy), hold: () => (!museum.allReady && !museum.entryReady && !gaveUp()) || waiting.active, progress: () => window.__loadP || 0, onDone: () => $('#intro-ui').classList.remove('waiting') });
   }
   if (!intro) {
     introCanvas.remove(); body.classList.add('no-fluid');

@@ -22,7 +22,7 @@ export const KIOSK = { z0: 1.95, z1: 4.65, d: 1.3, sc: 1.25, X: -2.45, Z: 7.84 }
 
 export function identitySteps(world, hall, HALL_H) {
   const g = hall.group, L = hall.L, xw = 4.47;
-  const low = world.gpu.tier === 'low', S = low || world.isMobile ? .5 : 1;   // (phones too, 2026-11-29: half-size drawn textures, a quarter of the memory)
+  const low = world.gpu.tier === 'low', S = world.isMobile ? .38 : low ? .5 : 1;   // (phones too, 2026-11-29: half-size drawn textures, a quarter of the memory)
   const K = world.benchKit(); world.deskMats(K); const { lit } = K, black = K.blackM;
   const add = (geo, m, x, y, z, parent = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
   const box = (w, h, d, col, m, x, y, z, parent) => add(lit(new THREE.BoxGeometry(w, h, d), col), m, x, y, z, parent);
@@ -240,7 +240,7 @@ export function identitySteps(world, hall, HALL_H) {
             x.font = `800 ${fs}px Inter, Arial, sans-serif`; const tw = x.measureText(wd).width; x.fillStyle = ['#f2c94c', '#e8452c', '#7b3fa0', '#1f8a8a'][R() * 4 | 0]; x.beginPath(); x.roundRect?.(-tw / 2 - fs * .4, -fs * .75, tw + fs * .8, fs * 1.4, fs * .35); x.fill(); x.shadowColor = 'transparent'; x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(wd, 0, fs * .33); }   // a lettered sticker
           x.restore(); }
         t.needsUpdate = true; });
-      world.prepAdd?.(); let left = files.length; files.forEach((f, i) => { const im = new Image(); im.onload = im.onerror = () => { ims[i] = im.naturalWidth ? im : null; if (--left === 0) { draw(); world.prepTick?.(); } }; im.src = f; });
+      world.prepAdd?.(); let left = files.length; (world.afterEntry ? world.afterEntry() : Promise.resolve()).then(() => files.forEach((f, i) => { const im = new Image(); im.onload = im.onerror = () => { ims[i] = im.naturalWidth ? im : null; if (--left === 0) { draw(); world.prepTick?.(); } }; im.src = f; }));
     },
 
     // ---------------------------------------------------------------- 4 · somewhere to eat: real bistro sets in front of the truck

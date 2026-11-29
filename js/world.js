@@ -164,7 +164,7 @@ function poolMaterial(color = '#ff6a4a', i = .25) {
 /* ---------- canvas text ---------- */
 function textTexture(draw, w = 1024, h = 512, full = false) {
   // phones/tablets: drawn at half size (the same drawing, scaled), a quarter of the GPU memory; iPhone Safari closes a page that holds too much
-  const S = !full && DEVICE.mobile ? .5 : 1;
+  const S = !full && DEVICE.mobile ? .38 : 1;   // (2026-11-29: .5 → .38, the phone crashed after the loader holding ~1 GB)
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * S)); c.height = Math.max(1, Math.round(h * S));
   const x = c.getContext('2d'); if (S !== 1) x.scale(S, S); draw(x, w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -323,7 +323,7 @@ export class Museum {
     this.ktx2 = KTX_ON && KTX.size ? new KTX2Loader().setTranscoderPath('vendor/three/examples/jsm/libs/basis/').setWorkerLimit(DEVICE.mobile ? 2 : 3).detectSupport(this.renderer) : null;
     if (this.ktx2) {   // a compressed picture that hasn't come in 15 s (a stalled connection, the transcoder not reaching us) falls back to the plain picture: nothing may hold the Enter button
       const load = this.ktx2.load.bind(this.ktx2);
-      this.ktx2.load = (url, onLoad, onProg, onErr) => { let done = false; const t = setTimeout(() => { if (!done) { done = true; console.warn('[NavGod] ktx2 timeout', url); onErr && onErr(new Error('timeout')); } }, 15000);
+      this.ktx2.load = (url, onLoad, onProg, onErr) => { let done = false; const t = setTimeout(() => { if (!done) { done = true; console.warn('[NavGod] ktx2 timeout', url); onErr && onErr(new Error('timeout')); } }, 45000);   // (2026-11-29: 15 s fired on files still queued behind others on a slow line, and the fallback fetched the picture again)
         return load(url, ct => { if (done) return; done = true; clearTimeout(t); onLoad(ct); }, onProg, e => { if (done) return; done = true; clearTimeout(t); onErr && onErr(e); }); };
     }
     { // first things first: the Rotunda's own light and the heart load alone; every hall picture waits until they are in (they were all racing it)
@@ -331,14 +331,15 @@ export class Museum {
       const bmp = window.createImageBitmap ? new THREE.ImageBitmapLoader(new THREE.LoadingManager()).setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }) : null;
       this.loader.load = (url, onLoad, onProg, onErr) => {
         const kp = this.ktx2 && ktxPath(url), useK = kp && KTX.has(kp) && !(!DEVICE.mobile && /runway\/backdrop/.test(url));   // (the 9 m Meghalaya wall: its original picture on laptops, the compressed copy read soft that big)
-        if (useK && this._gate) {   // (after the gate: straight away, as the picture would have been)
+        const isFirst = hallRank(url) === 0 || /hall01[/]|[/]packaging|trials[/]/.test(url), hold = this._gate && !this.entryReady && !this.allReady && !isFirst && !/bake_(rot|cp)_|centerpiece/.test(url);
+        if (useK && this._gate && !hold) {   // (after the gate: straight away, as the picture would have been)
           const t = new THREE.Texture();
           this.ktx2.load(ktxUrl(kp), ct => { adoptKTX(t, ct); artSrc(t, url); onLoad && onLoad(t); this.idleUpload(t); }, onProg,
             () => real(url, tt => { t.image = tt.image; t.needsUpdate = true; onLoad && onLoad(t); this.idleUpload(t); }, onProg, onErr));
           return t;
         }
-        if (this._gate || /bake_(rot|cp)_|centerpiece/.test(url)) return real(url, onLoad, onProg, onErr);
-        const t = new THREE.Texture(), pri = hallRank(url); this.prepAdd(); let counted = false; if (DEVICE.mobile && mob(url) !== url) t.userData.fullSrc = url; /* (phones: a lighter copy now, the full one when you stand at it) */ const tick = () => { if (!counted) { counted = true; this.prepTick(); } };
+        if ((this._gate && !hold) || /bake_(rot|cp)_|centerpiece/.test(url)) return real(url, onLoad, onProg, onErr);
+        const t = new THREE.Texture(), first = hallRank(url) === 0 || /hall01[/]|[/]packaging|trials[/]/.test(url), pri = first ? -1 : hallRank(url); this.prepAdd(); if (first) this._firstLeft = (this._firstLeft || 0) + 1; let counted = false; if (DEVICE.mobile && mob(url) !== url) t.userData.fullSrc = url; /* (phones: a lighter copy now, the full one when you stand at it) */ const tick = () => { if (!counted) { counted = true; this.prepTick(); if (first) { this._firstLeft--; this.checkEntry?.(); } } };
         const pic = bmp ? () => { t.flipY = false; bmp.load(url, img => { t.image = img; t.needsUpdate = true; onLoad && onLoad(t); this.idleUpload(t); tick(); }, onProg, e => { tick(); onErr && onErr(e); }); }   // decoded off the main thread
           : () => real(url, tt => { t.image = tt.image; t.needsUpdate = true; onLoad && onLoad(t); this.idleUpload(t); tick(); }, onProg, e => { tick(); onErr && onErr(e); });
         if (bmp) t.flipY = false;
@@ -375,7 +376,8 @@ export class Museum {
       this._pump = () => { if (pumping) return; pumping = true; (async () => {
         while (queue.length) {
           const want = heading();
-          queue.sort((a, b) => ((a.pri === want ? -1 : a.pri) - (b.pri === want ? -1 : b.pri)));
+          queue.sort((a, b) => ((a.pri === -1 ? -9 : a.pri === want ? -1 : a.pri) - (b.pri === -1 ? -9 : b.pri === want ? -1 : b.pri)));
+          if (queue[0].pri !== -1 && !this.entryReady && !this.allReady) { await new Promise(r => setTimeout(r, 60)); continue; }   // (2026-11-29) the other halls wait until Hall 01's pictures are all in: on a 20 Mbit line it gets the whole bandwidth
           queue.splice(0, LOCAL ? 4 : 8).forEach(f => f());   // (the local test server handles few connections; Netlify's CDN many)
           await new Promise(r => setTimeout(r, LOCAL ? 180 : 40));
         }
@@ -2836,7 +2838,7 @@ export class Museum {
     this.mark(part === 'entry' ? 'rotunda' : 'stops');
     if (part !== 'entry') {
       // (inside: wait for a still moment, standing at a work, where a short pause goes unseen)
-      if (this.entered) for (let k = 0; k < 600 && !(this.state === 'exhibit' && this.journey?.seek == null && performance.now() - (this._still || 0) > 900); k++) await new Promise(res => setTimeout(res, 200));
+      if (this.entered || this.state !== 'idle') for (let k = 0; k < 600 && !(this.state === 'exhibit' && this.journey?.seek == null && performance.now() - (this._still || 0) > 900); k++) await new Promise(res => setTimeout(res, 200));
       // the showreel in the Blender hall: its little studio is built, compiled and drawn once now
       this.prepAdd(1); this._reelForce = true;
       for (let i = 0; i < 60 && !(this.reel && this.reel.ok); i++) { try { this.updateReel(performance.now() / 1000); } catch (e) {} await new Promise(res => setTimeout(res, 100)); }
@@ -2850,7 +2852,16 @@ export class Museum {
     this.ceilings.forEach((c, i) => (c.visible = ceil[i])); rt.dispose();
   }
   /* the visitor may come in now: the Rotunda, its light and the way in are ready; the halls keep arriving in walking order */
-  markEntry() { if (this.entryReady) return; this.entryReady = true; this.mark('entry'); this.ui.progress && this.ui.progress(1); }
+  markEntry() { if (this.entryReady) return; this.entryReady = true; this.mark('entry'); this.ui.progress && this.ui.progress(1);
+    const q = this._afterEntry?.splice(0) || []; const next = () => { const f = q.shift(); if (!f) return; f(); setTimeout(next, 250); }; setTimeout(next, 400); }   // (what waited for Enter resumes one thing at a time: all at once stuttered the descent)
+  afterEntry() { return new Promise(res => (this.entryReady || this.allReady) ? res() : (this._afterEntry ||= []).push(res)); }
+  checkEntry() {   // (2026-11-29, his call: under 15 s anywhere) Enter lights once the Rotunda and Hall 01 are complete: their light, their pictures, their packages compiled. The later halls finish behind, long before anyone can walk there
+    const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded)); };
+    this._entryWhy = { ready: !!this.ready, cases: !!this._casesDone, first: this._firstLeft || 0, rot: done('rot'), pack: done('packaging'), t: Math.round(performance.now()) };
+    if (this.entryReady || !this.ready || !this._casesDone || (this._firstLeft || 0) > 0) return;
+    if (!done('rot') || !done('packaging')) return;
+    this.markEntry(); this._entryResolve?.();
+  }
   /* real furniture and plants (Poly Haven, CC0; slimmed by blender/prep_models.py): their own leather, wood and leaf maps, lit by
      the same soft studio light the packages use (no lights added). Counted in the loading bar; its shaders are prepared as soon as it
      stands in its room (compileOnly), so nothing compiles after entry. */
@@ -2860,9 +2871,11 @@ export class Museum {
     return (C[name] = this.propLoad(name, opts));
   }
   propLoad(name, opts) {
-    if (/[?&]props=0/.test(location.search)) return Promise.resolve(null);   // (a test switch: the museum without the real furniture and plants, to time them)
+    if (/[?&]props=0/.test(location.search)) return Promise.resolve(null);
+    if (this.isMobile && ['grass_medium_01', 'fern_02', 'mantel_clock_01', 'Chandelier_02', 'brass_pot_01'].includes(name)) return Promise.resolve(null);   // (2026-11-29) phones skip the finest dressing: ~5.5 MB less to fetch and hold   // (a test switch: the museum without the real furniture and plants, to time them)
     this.prepAdd(); const L = this._propL || (this._propL = new GLTFLoader());
-    return new Promise(res => L.load(`assets/models/${name}.glb`, gltf => {
+    const after = f => (this.entryReady || this.allReady) ? f() : (this._afterEntry ||= []).push(f);   // (2026-11-29) the furniture waits for Enter: the first rooms get the bandwidth
+    return new Promise(res => after(() => L.load(`assets/models/${name}.glb`, gltf => {
       this.makeCaseEnvNow(); const o = gltf.scene;
       const small = this.isMobile || this.gpu?.tier === 'low', shrunk = new Map();   // (phones + low tier: the model's 1024 maps drawn down to 512 before upload, a quarter of the memory)
       const shrink = t => { if (!small || !t || !t.image || t.image.width <= 512) return; let cv = shrunk.get(t.image);
@@ -2878,8 +2891,9 @@ export class Museum {
           if (opts.material) opts.material(m, c);
         } });
       if (opts.scale) o.scale.setScalar(opts.scale);
+      o.traverse(c => { if (c.isMesh) for (const m of [].concat(c.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (m[k]) this.idleUpload?.(m[k]); });   // (to the GPU in quiet moments, not on first sight)
       this.prepTick(); res(o);
-    }, undefined, e => { console.warn('[NavGod] prop', name, e); this.prepTick(); res(null); }));
+    }, undefined, e => { console.warn('[NavGod] prop', name, e); this.prepTick(); res(null); })));
   }
   placeProp(parent, o, x, y, z, ry = 0) { if (!o) return null; o.position.set(x, y, z); o.rotation.y = ry; parent.add(o); this.compileOnly([o]); return o; }
   /* the museum's base light fittings (2026-11-29, his pick): slim black ceiling tracks with small spot heads aimed at the work. Fittings only (the
@@ -3320,7 +3334,7 @@ export class Museum {
         this.idleUpload(tex);   // to the GPU in a quiet moment, not mid-animation
         r();
       }, undefined, () => { this.prepTick(); r(); });
-      if (!isRot) later.push(() => new Promise(r => kb ? viaKtx(r) : viaPic(r)));   // (the halls' light: KTX2 when there is a copy)
+      if (!isRot) { const job = () => new Promise(r => kb ? viaKtx(r) : viaPic(r)); job.first = o.name.startsWith('packaging_'); job.first ? later.unshift(job) : later.push(job); }   // (the halls' light: KTX2 when there is a copy)
       tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
       const floor = o.name.endsWith('_floor');
       if (o.name === 'rot_shell') {   // the stone sills under the arches sit a hair above the halls' floors and showed through as white dashes: sink them under
@@ -3378,7 +3392,7 @@ export class Museum {
     if (preJobs.length) Promise.all(preJobs).then(() => { if (rotLeft <= 0) this.openGate(); if (!THREE.DefaultLoadingManager.itemsLoading) THREE.DefaultLoadingManager.onLoad(); else setTimeout(() => THREE.DefaultLoadingManager.onLoad(), 0); });   // the preloaded Rotunda light is in: carry on (it never went through the loading manager, so its 'all loaded' would not come)
     const startHalls = () => {
       if (this._hallsQueued) return; this._hallsQueued = true;
-      this._bakesP = (async () => { while (later.length) await Promise.all(later.splice(0, 2).map(f => f())); this.prepPart(); })();   // (no second full warm-up: the bakes add no new shaders, and idleUpload already sends them to the GPU)
+      this._bakesP = (async () => { while (later[0]?.first) await later.shift()(); await new Promise(res => (this.entryReady || this.allReady) ? res() : (this._afterEntry ||= []).push(res)); while (later.length) await Promise.all(later.splice(0, 2).map(f => f())); this.prepPart(); })();   // (Hall 01's light first; the other halls' after Enter)   // (no second full warm-up: the bakes add no new shaders, and idleUpload already sends them to the GPU)
       // the packages in Hall 01's vitrines come first, straight after loading and alongside the hall textures (they must be there before anyone walks in)
       (async () => {
         this.prepAdd(4);
@@ -3390,10 +3404,14 @@ export class Museum {
         { const its = this.desk?.items || []; its.forEach(it => { it.mesh.visible = true; if (it.ghost) it.ghost.visible = true; });   // the desk's things show as ghosts until you've seen their hall: prepare the solid ones too (they froze the room ~1.5 s on arrival)
           await this.compileOnly([this.desk?.group, this.castle].filter(Boolean)); this.desk?.setVisited(this.visited); }
         this.prepTick();   // the Blender hall too
+        this._casesDone = true;   // (the heavy one-off building all done: Enter can light once Hall 01's pictures and light are in)
+        { const tc = performance.now(), iv = setInterval(() => { this.checkEntry(); if (!this.entryReady && performance.now() - tc > 25000) { console.warn('[NavGod] entry forced', JSON.stringify(this._entryWhy)); this.markEntry(); } if (this.entryReady || this.allReady) clearInterval(iv); }, 250); }   // (a safety net: never held for ever)
         await this._entryP;   // (the way in first)
         // CenterPiece (its page parse blocks ~0.6 s) starts loading now, alongside the bakes and the floors' shine, not after them (~2 s sooner to Enter; laptops; phones load it on the flight in)
-        const cpGo = !this.entered && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading, cpP = cpGo ? (this._cpLoading = true, Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
-        await this._bakesP; this.mark('bakes'); await this.captureProbes();   // the floors' shine: each room seen once, with its own light in
+        const cpGo = !this.entered && !this.entryReady && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading, cpP = cpGo ? (this._cpLoading = true, Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
+        await this._bakesP; this.mark('bakes');
+        if (this.entryReady && !this.allReady) { this.queueAllTextures(); const tq = performance.now(); while ((this._upQ?.length || 0) > 0 && performance.now() - tq < 12000) await new Promise(r => setTimeout(r, 150)); }   // (after Enter: every picture up through the gentle queue first, so the floors' shine capture takes milliseconds, not a 1.4 s freeze)
+        await this.captureProbes();   // the floors' shine: each room seen once, with its own light in
         await this.preWalk('rest');   // then a quiet rehearsal of the rest of the walk (after the visitor is in: one still moment at a time)
         // CenterPiece (its page parse blocks ~0.6 s) loads now too, behind the loading screen (laptops; phones load it on the flight in)
         this._upFast = true;
@@ -4513,12 +4531,14 @@ export class Museum {
   async captureProbes() {   // behind the loading screen, once every room's light is in
     if (!this._probes) return;
     for (const m of Object.values(this.bakedMats || {}).flat()) if (m.userData.loaded) { m.userData.fade = 1; m.color.copy(m.userData.gain).multiplyScalar(m.userData.k ?? 1); }   // (no waiting for the fade-in)
-    this.zonesShowAll(4000);
+    if (!this.entered) this.zonesShowAll(4000);
     const groups = { ...Object.fromEntries(Object.entries(this.halls || {}).map(([id, h]) => [id, h.group])), backroom: this.backroom?.group }, baked = [];
     this.bakedScene?.traverse(o => { if (o.isMesh) baked.push(o); });
+    const was = new Map([...Object.values(groups).filter(Boolean), ...baked].map(o => [o, o.visible]));   // (restored exactly after each snapshot: the room culling stays as it was)
     const solo = room => {   // only the room itself (and the Rotunda round it): its snapshot never sees the other halls (36 renders of the whole museum took 7 s)
-      for (const [id, gr] of Object.entries(groups)) if (gr) gr.visible = !room || id === room;
-      for (const o of baked) o.visible = !room || o.name.startsWith(room) || o.name.startsWith('rot') || o.name.startsWith('cp'); };
+      if (!room) { for (const [o, v] of was) o.visible = v; return; }
+      for (const [id, gr] of Object.entries(groups)) if (gr) gr.visible = id === room;
+      for (const o of baked) o.visible = o.name.startsWith(room) || o.name.startsWith('rot') || o.name.startsWith('cp'); };
     { const rt0 = Object.values(this._probes)[0]?.rt, prev = this.renderer.getRenderTarget(), t0 = performance.now(); let job = null;   // (2026-11-29) the snapshot's own shader variants (no tone mapping inside a target), compiled all at once in parallel first, not one by one mid-capture
       try { if (rt0 && this.renderer.compileAsync) { this.renderer.setRenderTarget(rt0); job = this.renderer.compileAsync(this.scene, this.camera); } } catch (e) {} finally { this.renderer.setRenderTarget(prev); }
       if (job) await Promise.race([job.catch(() => {}), new Promise(r => setTimeout(r, 6000))]); this._probeCompileMs = Math.round(performance.now() - t0); }
@@ -4526,7 +4546,7 @@ export class Museum {
       solo(room);
       const cc = new THREE.CubeCamera(.1, 80, p.rt); cc.position.copy(p.probeL).applyMatrix4(p.M); this.scene.add(cc);
       const tq = performance.now(), q0 = this.renderer.info.programs.length + "/" + this.renderer.info.memory.textures; try { cc.update(this.renderer, this.scene); } catch (e) { console.warn('[NavGod] probe', room, e); } (this._probeT ||= []).push([room, Math.round(performance.now() - tq), q0, this.renderer.info.programs.length + "/" + this.renderer.info.memory.textures]);
-      this.scene.remove(cc); await new Promise(r => setTimeout(r, 0));
+      this.scene.remove(cc); solo(null); await new Promise(r => setTimeout(r, 0));   // (every room back before the pause: after Enter a frame could show the others hidden)
     }
     solo(null);
     this.mark('probes');
@@ -4593,7 +4613,7 @@ export class Museum {
 
   /* jump straight into the Rotunda (used after changing quality) */
   resumeAt(d) {   // back at the stop you were on (after the page reloaded): wait for the walk to be laid out, then stand there
-    const go = () => { const J = this.journey; if (!J || !J.on || !this.allReady) return setTimeout(go, 200); J.s = J.seek = Math.min(d, J.total); this.navLabels(J.s); };
+    const go = () => { const J = this.journey; if (!J || !J.on || !(this.allReady || this.entryReady)) return setTimeout(go, 200); J.s = J.seek = Math.min(d, J.total); this.navLabels(J.s); };
     go();
   }
   startAtRotunda() {
