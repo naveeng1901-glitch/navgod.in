@@ -538,4 +538,22 @@ if (L.ok) {
   });
 }
 </script>
+<script>
+/* (2026-11-30, NavGod) the phone's back gesture steps back inside CenterPiece instead of leaving it: an open piece closes, then the rooms menu,
+   then the previous room; only at the entrance does back return to the museum's Rotunda (as "Back to the NavGod studio" does). Only when opened as its own page. */
+(function () { if (window.parent !== window) return;
+  var arm = function () { try { history.pushState({ cpBack: 1 }, ''); } catch (e) {} };
+  arm();
+  addEventListener('popstate', function () {
+    try {
+      var lb = document.getElementById('lb'), menu = document.getElementById('menu');
+      if (lb && lb.style.display === 'flex') { lb.style.display = 'none'; try { LBN = null; } catch (e) {} arm(); return; }
+      if (menu && menu.style.display === 'flex') { menu.style.display = 'none'; arm(); return; }
+      var c = (typeof cur === 'number') ? cur : 0;
+      if (c > 0) { document.getElementById('pv').click(); arm(); return; }
+    } catch (e) {}
+    var b = document.getElementById('ngback'); if (b) b.click(); else location.href = '../index.html#from-centerpiece';
+  });
+})();
+</script>
 </body></html>

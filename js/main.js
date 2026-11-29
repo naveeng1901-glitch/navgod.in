@@ -219,8 +219,11 @@ const ui = {
     };
     const sleep = p => { try { if (fr && fr.contentWindow) fr.contentWindow.__ngPaused = !!p; } catch (e) {} };   // hidden, it does no work at all
     return {
-      preload: make, sleep,
+      preload: () => DEVICE.mobile ? Promise.resolve() : make(), sleep,   // (phones and tablets never load it inside the museum: two 3D worlds at once closed the page)
       async show({ ripple = false, before } = {}) {
+        if (DEVICE.mobile) {   // (2026-11-30) on phones and tablets CenterPiece opens as its own page: the museum's memory is freed first; its back button returns to the Rotunda
+          try { sessionStorage.removeItem('ng-at'); } catch (e) {}
+          $('#veil')?.classList.add('on'); await new Promise(r => setTimeout(r, 450)); location.href = 'centerpiece/index.html'; return new Promise(() => {}); }
         await Promise.race([make(), new Promise(r => setTimeout(r, 9000))]); if (cpWorm.pending) cpWorm.hide(true); cursor.hide(true); sleep(false);
         before && before();
         if (ripple) water(fr, 1, 0, 1300);   // you come up through the surface: CenterPiece wobbles as it settles
@@ -340,10 +343,14 @@ function openCase(url) {
     CS.el.innerHTML = '<iframe title="Case study"></iframe><button type="button" class="case-x" aria-label="Back to the museum">Back to the museum</button>';
     document.body.append(CS.el); CS.el.querySelector('.case-x').addEventListener('click', closeCase); hoverable(CS.el.querySelector('.case-x'));
   }
-  CS.el.querySelector('iframe').src = url + '&embed=1'; CS.open = true; CS.el.hidden = false; museum.paused = true;   // (the museum rests while you read: less heat, less memory pressure on a phone)
+  { const fr = CS.el.querySelector('iframe'), u = url + '&embed=1'; try { fr.contentWindow.location.replace(u); } catch (e) { fr.src = u; } }   // (replace: the case study's page adds no step of its own to the back history)
+  CS.open = true; CS.el.hidden = false; museum.paused = true;
+  try { history.pushState({ ngCase: 1 }, '', location.pathname + location.search + '#case'); } catch (e) {}   // (2026-11-30) the phone's back gesture closes the case study and leaves you where you opened it   // (the museum rests while you read: less heat, less memory pressure on a phone)
   requestAnimationFrame(() => CS.el.classList.add('on'));
 }
-function closeCase() { if (!CS.open) return; CS.open = false; museum.paused = false; CS.el.classList.remove('on'); setTimeout(() => { if (!CS.open) { CS.el.hidden = true; CS.el.querySelector('iframe').src = 'about:blank'; } }, 450); }
+function closeCase(fromBack) { if (!CS.open) return; if (!fromBack && history.state?.ngCase) { history.back(); return; }   // (its own back step is used up, so a later back never reopens it)
+  CS.open = false; museum.paused = false; CS.el.classList.remove('on'); setTimeout(() => { if (!CS.open) { CS.el.hidden = true; try { CS.el.querySelector('iframe').contentWindow.location.replace('about:blank'); } catch (e) {} } }, 450); }
+addEventListener('popstate', () => { if (CS.open && !history.state?.ngCase) closeCase(true); });
 addEventListener('message', e => { if (e.data === 'navgod-close-case') closeCase(); });
 addEventListener('navgod-open-work', e => openWork(e.detail));   // the last page of a book in Hall 04
 addEventListener('keydown', e => { if (e.key === 'Escape' && CS.open) { e.stopImmediatePropagation(); closeCase(); } }, true);
