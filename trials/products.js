@@ -8,7 +8,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 const L = new THREE.TextureLoader();
 let ANISO = 8;
-const tex = (p, opts = {}) => new Promise(res => L.load(p, async t => {
+let KTXLOAD = null;   // set by world.js: (path) => Promise<compressed texture | null> when the picture has a KTX2 copy (sharper on phones, a fraction of the memory)
+export const useKTX = fn => { KTXLOAD = fn; };
+const tex = (p, opts = {}) => (KTXLOAD ? KTXLOAD(p) : Promise.resolve(null)).then(k => k ? (k.colorSpace = THREE.SRGBColorSpace, k.anisotropy = ANISO, Object.assign(k, opts)) : texPic(p, opts));
+const texPic = (p, opts = {}) => new Promise(res => L.load(p, async t => {
   try { await t.image.decode(); } catch (e) {}   // decoded off the main thread now: otherwise the first upload decodes it on the spot (a 3 s freeze, measured)
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; Object.assign(t, opts); res(t);
 }));

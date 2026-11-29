@@ -30,7 +30,10 @@ const music = createMusic();
   music.setEnabled(sound.on); }
 
 const fromHeart = location.hash === '#from-centerpiece';
-const toRotunda = location.hash === '#rotunda';
+// the page was reloaded while you were inside (a phone ran out of memory, or you pressed reload): straight back to the stop you were on
+const resume = (() => { try { const nav = performance.getEntriesByType('navigation')[0], at = JSON.parse(sessionStorage.getItem('ng-at') || 'null');
+  return nav && nav.type === 'reload' && at && Date.now() - at.t < 30 * 60e3 ? at.d : null; } catch (e) { return null; } })();
+const toRotunda = location.hash === '#rotunda' || resume != null;
 if (fromHeart || toRotunda) history.replaceState(null, '', location.pathname + location.search);
 
 // canvases draw text, so the fonts must be ready first
@@ -81,8 +84,8 @@ const ui = {
     if (t) ui._gt = setTimeout(() => g.classList.remove('on'), t);
   },
   // the walking hint: once after you enter, gone at your first step; back (twice at most) if you stand still for 10 s
-  walkHint() { return DEVICE.mobile ? 'Swipe up to walk. The art won\u2019t come to you.' : 'Scroll to walk. The art won\u2019t come to you.'; },
-  idleHint() { return DEVICE.mobile ? 'Still here? Swipe up when you\u2019re ready.' : 'Still here? Scroll when you\u2019re ready.'; },
+  walkHint() { return DEVICE.mobile ? 'Tap Next to walk. Pinch to look closer.' : 'Scroll to walk. The art won\u2019t come to you.'; },
+  idleHint() { return DEVICE.mobile ? 'Still here? Tap Next when you\u2019re ready.' : 'Still here? Scroll when you\u2019re ready.'; },
   // each instruction says itself once per visit, at the moment it helps
   once(key, msg, delay = 700) { const s = ui._said || (ui._said = new Set()); if (s.has(key)) return; s.add(key); setTimeout(() => ui.guide(msg), delay); },
   story(msg) {   // the transformation story: Bodoni italic, a softer voice (null ends it)
@@ -105,7 +108,7 @@ const ui = {
   },
   progress(p) {
     window.__loadP = Math.max(window.__loadP || 0, p);
-    if (window.navgod && (window.navgod.allReady || window.navgod.entryReady)) window.__loadP = 1;   // (ready to enter: the rest keeps loading inside)
+    if (window.navgod && window.navgod.allReady) window.__loadP = 1;   // (ready to enter: the rest keeps loading inside)
     p = window.__loadP;   // never runs backwards
     const b = $('#enter-btn'); if (!b) return;
     b.style.setProperty('--p', p.toFixed(3));
@@ -156,7 +159,7 @@ const ui = {
     if (on) { const rp = museum.recordPlayer, row = el.querySelector('.rec-row');
       if (rp && !row.children.length) rp.records.forEach((r, k) => { const b = document.createElement('button'); b.type = 'button'; b.title = `${r.title} · ${r.artist}`; b.setAttribute('aria-label', `Play ${r.title} by ${r.artist}`);
         b.innerHTML = `<img src="assets/wall/albums/sleeve_${r.file}.jpg" alt="">`; b.addEventListener('click', () => rp.play(k)); hoverable(b); row.append(b); });
-      paintRecords(); if (rp) startSong(rp.records[rp.k]); }
+      paintRecords(); if (rp && sound.on) startSong(rp.records[rp.k]); }   // (arriving plays the current record only with sound on; picking one always plays it)
     else stopSong();
   },
   pages(st) {   // at a book in Hall 04: turn by hand (the scroll walks on to the next design)
@@ -324,6 +327,10 @@ if (sound.on) addEventListener('pointerdown', () => sound.set(true), { once: tru
 /* =========================================================
    THE PROJECT GALLERY (lightbox)
    ========================================================= */
+/* no page zoom on the museum itself (2026-11-29): a pinch re-drew the whole page bigger and phones ran out of memory and reloaded it.
+   The artwork has its own pinch zoom (world.js bindInput); case studies keep theirs (their own page, in the overlay). */
+if (DEVICE.mobile) { addEventListener('gesturestart', e => { if (!CS.open) e.preventDefault(); }); addEventListener('touchmove', e => { if (e.touches.length > 1 && !CS.open) e.preventDefault(); }, { passive: false }); }
+addEventListener('wheel', e => { if (e.ctrlKey && !CS.open) e.preventDefault(); }, { passive: false });   // a trackpad pinch on a laptop
 /* a finished project opens its case study over the museum (an iframe), everything else the lightbox */
 const CS = { el: null, open: false };
 function openWork(id) { const url = caseOf(id); if (url) openCase(url); else openLightbox(id); }
@@ -333,10 +340,10 @@ function openCase(url) {
     CS.el.innerHTML = '<iframe title="Case study"></iframe><button type="button" class="case-x" aria-label="Back to the museum">Back to the museum</button>';
     document.body.append(CS.el); CS.el.querySelector('.case-x').addEventListener('click', closeCase); hoverable(CS.el.querySelector('.case-x'));
   }
-  CS.el.querySelector('iframe').src = url + '&embed=1'; CS.open = true; CS.el.hidden = false;
+  CS.el.querySelector('iframe').src = url + '&embed=1'; CS.open = true; CS.el.hidden = false; museum.paused = true;   // (the museum rests while you read: less heat, less memory pressure on a phone)
   requestAnimationFrame(() => CS.el.classList.add('on'));
 }
-function closeCase() { if (!CS.open) return; CS.open = false; CS.el.classList.remove('on'); setTimeout(() => { if (!CS.open) { CS.el.hidden = true; CS.el.querySelector('iframe').src = 'about:blank'; } }, 450); }
+function closeCase() { if (!CS.open) return; CS.open = false; museum.paused = false; CS.el.classList.remove('on'); setTimeout(() => { if (!CS.open) { CS.el.hidden = true; CS.el.querySelector('iframe').src = 'about:blank'; } }, 450); }
 addEventListener('message', e => { if (e.data === 'navgod-close-case') closeCase(); });
 addEventListener('navgod-open-work', e => openWork(e.detail));   // the last page of a book in Hall 04
 addEventListener('keydown', e => { if (e.key === 'Escape' && CS.open) { e.stopImmediatePropagation(); closeCase(); } }, true);
@@ -467,7 +474,7 @@ $('#pg-prev').addEventListener('click', () => museum.atBook?.turn(-1));
 let song = null;
 function paintRecords() { const k = museum.recordPlayer?.k ?? 0; document.querySelectorAll('#ex-records button').forEach((b, i) => b.setAttribute('aria-pressed', i === k)); }
 function stopSong() { if (song) { song.pause(); song = null; music.setEnabled(sound.on); } }
-function startSong(r) { stopSong(); if (r?.song && sound.on && museum.atPlayer) { song = new Audio(r.song); song.loop = true; music.setEnabled(false); song.play().catch(() => {}); } }
+function startSong(r) { stopSong(); if (r?.song && museum.atPlayer) { song = new Audio(r.song); song.preload = 'auto'; song.loop = true; song.volume = .85; music.setEnabled(false); song.play().catch(() => {}); } }   // (2026-11-29, his ask) the record plays even with the museum's sound off: picking one is asking for it
 addEventListener('navgod-record', e => { paintRecords(); startSong(e.detail); });
 $('#pg-next').addEventListener('click', () => { const st = museum.atBook; if (st && !st.turn(1)) openWork(st.id); });
 
@@ -496,6 +503,7 @@ if (toRotunda) {
   $('#intro').remove(); $('#intro-ui').remove();
   body.classList.add('in-museum');
   museum.startAtRotunda();
+  if (resume != null) museum.resumeAt(resume);
 } else if (fromHeart) {
   $('#intro').remove(); $('#intro-ui').remove();
   body.classList.add('in-museum');
@@ -530,8 +538,8 @@ if (toRotunda) {
   if (intro) {
     $('#intro-ui').classList.add('waiting'); const t0 = performance.now(), gaveUp = () => performance.now() - t0 > 45000;
     // the waiting room: a visitor pass that gets a stamp per hall, butterflies to catch, letters to throw (until the museum is ready)
-    const waiting = createLoader({ progress: () => window.__loadP || 0, ready: () => museum.entryReady || museum.allReady || gaveUp(), sound, lineAt: () => morph && morph.lineAt && morph.lineAt() });
-    morph = playNameMorph(intro.layout, { sound, view: intro.view, quietHold: true, lineReady: true, swarm: true, onGuide: (gx, gy) => cursor.arrive(gx, gy), hold: () => (!museum.entryReady && !museum.allReady && !gaveUp()) || waiting.active, progress: () => window.__loadP || 0, onDone: () => $('#intro-ui').classList.remove('waiting') });
+    const waiting = createLoader({ progress: () => window.__loadP || 0, ready: () => museum.allReady || gaveUp(), sound,   /* (2026-11-29: the plan stays until EVERYTHING is in, so the name hands straight over to 'Enter': no 'Preparing the museum' wait after it) */ lineAt: () => morph && morph.lineAt && morph.lineAt() });
+    morph = playNameMorph(intro.layout, { sound, view: intro.view, quietHold: true, lineReady: true, swarm: true, onGuide: (gx, gy) => cursor.arrive(gx, gy), hold: () => (!museum.allReady && !gaveUp()) || waiting.active, progress: () => window.__loadP || 0, onDone: () => $('#intro-ui').classList.remove('waiting') });
   }
   if (!intro) {
     introCanvas.remove(); body.classList.add('no-fluid');

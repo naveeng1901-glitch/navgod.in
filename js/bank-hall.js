@@ -32,7 +32,7 @@ function marble(c, w, h, { base, cloud, vein, soft, gold, nv = 26 }) {
 
 export function bankSteps(world, hall, HALL_H) {
   const g = hall.group, W = hall.W, z0 = -hall.L / 2, z1 = z0 + 15.9, xw = W / 2;
-  const low = world.gpu.tier === 'low', S = low ? .5 : 1;   // built-in graphics: half-size canvases
+  const low = world.gpu.tier === 'low', S = low || world.isMobile ? .5 : 1;   // (phones too, 2026-11-29: half-size drawn textures, a quarter of the memory)   // built-in graphics: half-size canvases
   const K = world.benchKit(); world.deskMats(K); const { lit } = K;
   const brass = K.brassM, black = K.blackM;
   const shade = (kind, w, d, a, x, z) => { const s = world.shadowMesh(kind, w, d, a); s.rotation.x = -Math.PI / 2; s.position.set(x, .012, z); g.add(s); return s; };
@@ -60,15 +60,12 @@ export function bankSteps(world, hall, HALL_H) {
       T.verde = canvasTex((c, w, h) => marble(c, w, h, { base: '#1d3b2e', cloud: 'rgba(52,96,74,.4)', vein: 'rgba(196,214,196,.17)', soft: 'rgba(120,160,130,.1)', nv: 20 }), 1024 * S, 512 * S, true);
       T.verdeM = K.M(T.verde);
       // the floor: cream and verde squares on the diagonal, thin dark joints
-      const tile = canvasTex((c, w, h) => {
-        marble(c, w, h, { base: '#e2d6c0', cloud: 'rgba(205,190,165,.25)', vein: 'rgba(140,122,100,.38)', soft: 'rgba(160,140,115,.12)' });
-        const v = document.createElement('canvas'); v.width = w; v.height = h; marble(v.getContext('2d'), w, h, { base: '#1e3a2d', cloud: 'rgba(55,98,76,.4)', vein: 'rgba(200,215,200,.16)', soft: 'rgba(120,160,130,.1)', nv: 18 });
-        c.save(); c.beginPath(); c.rect(0, 0, w / 2, h / 2); c.rect(w / 2, h / 2, w / 2, h / 2); c.clip(); c.drawImage(v, 0, 0); c.restore();
-        c.strokeStyle = 'rgba(40,32,24,.55)'; c.lineWidth = 2; for (const p of [0, w / 2]) { c.beginPath(); c.moveTo(p + 1, 0); c.lineTo(p + 1, h); c.moveTo(0, p + 1); c.lineTo(w, p + 1); c.stroke(); }
-      }, 1024 * S, 1024 * S, true);
-      const RL = z1 - z0; tile.repeat.set(W / 1.8, RL / 1.8);
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(W - .02, RL - .02), new THREE.MeshBasicMaterial({ map: tile, color: new THREE.Color(.74, .72, .69) }));
+      // real cream and verde marble squares (tools/make_materials.py: 4 x 4 squares of 90 cm, cut from real stone)
+      const tile = world.loader.load('assets/materials/checker_bank.jpg'); tile.colorSpace = THREE.SRGBColorSpace; tile.wrapS = tile.wrapT = THREE.RepeatWrapping; tile.anisotropy = 8;
+      const RL = z1 - z0; tile.repeat.set(W / 3.6, RL / 3.6);
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(W - .02, RL - .02), new THREE.MeshBasicMaterial({ map: tile, color: new THREE.Color(.8, .78, .75) }));
       floor.rotation.x = -Math.PI / 2; floor.position.set(0, .004, (z0 + z1) / 2); g.add(floor);
+      world.floorShader?.(floor.material, 'redesign', { shine: .55, lod: 1 });   // polished marble: the room's soft reflection in it
       // veins over the baked walls: a multiply layer keeps the baked light and adds the stone
       const veins = canvasTex((c, w, h) => marble(c, w, h, { base: '#ffffff', cloud: 'rgba(236,228,214,.16)', vein: 'rgba(140,128,116,.32)', soft: 'rgba(170,158,140,.06)', gold: 'rgba(200,160,90,.45)', nv: 26 }), 2048 * S, 1024 * S, true);   // Calacatta: near-white, fine grey veins, a few gold
       const vm = (len, hh) => { const t = veins.clone(); t.repeat.set(len / 5, hh / 2.5); t.needsUpdate = true; return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true }); };
@@ -98,6 +95,13 @@ export function bankSteps(world, hall, HALL_H) {
         for (const dz of [-1, 1]) box(.012, .62, .016, '#d2ab62', brass, front - sd * .008, .55, pz + dz * (pw / 2 + .007));
       }
       rbox(.86, .06, len + .14, .015, '#ffffff', T.creamM, cx - sd * .06, top + .03, zc);                 // the marble top
+      // (2026-11-29) the counter, dressed: a brass edge on the marble, fluted brass pilasters between the panels, a brass foot rail on brackets
+      box(.014, .022, len + .14, '#d2ab62', brass, cx - sd * .49, top + .035, zc);
+      for (let i = 0; i <= nb; i++) { const pz = zc - len / 2 + i * bay; box(.02, .86, .075, '#6a442a', K.woodM, front - sd * .004, .53, pz);
+        for (const dz of [-.022, 0, .022]) cyl(.0075, .0075, .8, brass, front - sd * .016, .53, pz + dz, 8);
+        cyl(.03, .03, .03, brass, front - sd * .016, .95, pz, 14); cyl(.03, .03, .03, brass, front - sd * .016, .12, pz, 14); }
+      { const fr = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, len - .1, 16), brass); fr.rotation.x = Math.PI / 2; fr.position.set(front - sd * .2, .2, zc); g.add(fr);
+        for (let i = 0; i < nb; i++) { const pz = zc - len / 2 + bay / 2 + i * bay; rod(new THREE.Vector3(front - sd * .01, .2, pz), new THREE.Vector3(front - sd * .2, .2, pz), .01); } }
       // the brass grille: posts, two rails, close bars, a lacquered frieze with its sign
       const gx = cx + sd * .1, gy0 = 1.45, gy1 = 2.42;
       for (let i = 0; i <= nb; i++) box(.05, gy1 + .08 - top, .05, '#d2ab62', brass, gx, (top + gy1 + .08) / 2, zc - len / 2 + i * bay);
@@ -117,26 +121,74 @@ export function bankSteps(world, hall, HALL_H) {
       // the ledge, gathered in the middle so the close stop takes it all in:
       // bundles on a brass tray, a loose pair, a note under a magnifier, a fan of the three designs, a banker's lamp
       const lx = front + sd * .2, ly = top + .06, nr = sd * Math.PI / 2;
+      { const inl = new THREE.Mesh(new THREE.PlaneGeometry(.36, 3.6), new THREE.MeshBasicMaterial({ color: '#2e5a46', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })); inl.rotation.x = -Math.PI / 2; inl.position.set(lx + sd * .01, ly + .0008, zc - .1); g.add(inl); }   // (2026-11-29) a green leather writing inlay along the ledge
       box(.32, .01, .95, '#d2ab62', brass, lx, ly + .005, zc - .95);
-      [-1.25, -.95, -.65].forEach((dz, k) => { for (let n = 0; n < 6; n++) bundle(k, lx, ly + .018 + n * .0165, zc + dz, nr + (R() - .5) * .08); });
-      bundle(0, lx + sd * .02, ly + .012, zc - .3, nr + .35); bundle(2, lx - sd * .01, ly + .028, zc - .27, nr + .2);
+      T.bandG ||= lit(new THREE.BoxGeometry(.036, .0172, .1075), '#f1e6c9'); T.bandM ||= new THREE.MeshBasicMaterial({ vertexColors: true });
+      const banded = o => { const b = new THREE.Mesh(T.bandG, T.bandM); o.add(b); return o; };   // (2026-11-29) a paper band round each bundle's middle
+      [-1.25, -.95, -.65].forEach((dz, k) => { for (let n = 0; n < 6; n++) banded(bundle(k, lx, ly + .018 + n * .0165, zc + dz, nr + (R() - .5) * .08));
+        const fan = new THREE.PlaneGeometry(.24, .106); fan.rotateX(-Math.PI / 2); const f = add(fan, T.noteM[k], lx + sd * .012, ly + .018 + 5.5 * .0165 + .0012, zc + dz + .015); f.rotation.y = nr + .1 + R() * .08; });   // the top note slipped a little, fanned
+      banded(bundle(0, lx + sd * .02, ly + .012, zc - .3, nr + .35)); banded(bundle(2, lx - sd * .01, ly + .028, zc - .27, nr + .2));
       rbox(.3, .008, .42, .004, '#ffffff', K.leatherM, lx, ly + .004, zc + .2);
       const note = (k, x, y, z, ry) => { const ge = new THREE.PlaneGeometry(.24, .106); ge.rotateX(-Math.PI / 2); const o = add(ge, T.noteM[k], x, y, z); o.rotation.y = ry; return o; };
-      note(0, lx, ly + .01, zc + .2, nr);
+      const under = note(0, lx, ly + .01, zc + .2, nr);
       { const lens = new THREE.Group(); lens.position.set(lx - sd * .02, ly + .17, zc + .18); lens.rotation.set(0, face, 0); g.add(lens);
         const tilt = new THREE.Group(); tilt.rotation.x = -1.05; lens.add(tilt);
-        tilt.add(new THREE.Mesh(new THREE.CircleGeometry(.085, 48), new THREE.MeshBasicMaterial({ map: img('assets/wall/currency/lens.jpg'), color: new THREE.Color(1.05, 1.05, 1.05) })));
+        // (2026-11-29) a real lens: each point traces your eye's ray down to the note and reads it nearer the lens's centre, so the note swells under the glass and shifts as you move
+        const LU = { uMap: { value: T.noteM[0].map }, uInv: { value: new THREE.Matrix4() }, uY: { value: ly + .011 }, uC: { value: new THREE.Vector3() }, uN: { value: new THREE.Vector3() }, uK: { value: 2.1 } };
+        const lensDisc = new THREE.Mesh(new THREE.CircleGeometry(.085, 48), new THREE.ShaderMaterial({ uniforms: LU,
+          vertexShader: 'varying vec3 vW; varying vec2 vUv; void main(){ vUv=uv; vW=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }',
+          fragmentShader: `uniform sampler2D uMap; uniform mat4 uInv; uniform float uY, uK; uniform vec3 uC, uN; varying vec3 vW; varying vec2 vUv;
+            void main(){ vec3 rd=normalize(vW-cameraPosition); float t=(uY-vW.y)/rd.y; vec3 hit=vW+rd*t;
+              vec3 rc=normalize(uC-cameraPosition); vec3 c0=uC+rc*((uY-uC.y)/rc.y);
+              hit=uN+(hit-c0)/uK; vec3 q=(uInv*vec4(hit,1.)).xyz; vec2 uv=vec2((q.x+.12)/.24,(.053-q.z)/.106);
+              vec3 col=(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.)?vec3(.16,.11,.07):texture2D(uMap,uv).rgb;
+              float r=length(vUv-.5)*2.; col*=1.-.35*smoothstep(.6,1.,r); col+=vec3(1.)*smoothstep(.12,0.,length(vUv-vec2(.36,.7)))*.35;
+              gl_FragColor=vec4(col,1.); }` }));
+        const noteL = new THREE.Matrix4().compose(new THREE.Vector3(lx, ly + .01, zc + .2), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), nr), new THREE.Vector3(1, 1, 1));   // the note's place in the hall (the note itself gets merged away)
+        lensDisc.onBeforeRender = () => { LU.uInv.value.multiplyMatrices(g.matrixWorld, noteL); LU.uY.value = LU.uInv.value.elements[13] + .001; LU.uN.value.setFromMatrixPosition(LU.uInv.value); LU.uInv.value.invert(); lensDisc.getWorldPosition(LU.uC.value); };
+        tilt.add(lensDisc);
         tilt.add(new THREE.Mesh(new THREE.TorusGeometry(.088, .008, 10, 48), brass));
-        const bx = lx + sd * .05, bz = zc + .42; cyl(.045, .05, .012, brass, bx, ly + .006, bz); rod(new THREE.Vector3(bx, ly, bz), new THREE.Vector3(bx, ly + .2, bz), .006);
+        const bx = lx + sd * .05, bz = zc + .42; cyl(.058, .058, .004, K.blackM, bx, ly + .004, bz, 28); cyl(.05, .056, .014, brass, bx, ly + .012, bz, 28); cyl(.03, .04, .012, brass, bx, ly + .025, bz, 24); rod(new THREE.Vector3(bx, ly, bz), new THREE.Vector3(bx, ly + .2, bz), .006);
         rod(new THREE.Vector3(bx, ly + .2, bz), new THREE.Vector3(lx - sd * .01, ly + .2, zc + .27), .005); }
       [[0, -.32], [1, 0], [2, .32]].forEach(([k, a], i) => note(k, lx + sd * .02 + Math.sin(a) * .06, ly + .006 + i * .002, zc + .75 + Math.cos(a) * .01 - i * .02, nr + a));
-      { const bz = zc + 1.25, bx = lx + sd * .04;   // the banker's lamp
-        cyl(.07, .075, .022, brass, bx, ly + .011, bz, 28); rod(new THREE.Vector3(bx, ly, bz), new THREE.Vector3(bx, ly + .27, bz), .008);
-        const sh = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .36, 32, 1, true, Math.PI / 2, Math.PI), new THREE.MeshBasicMaterial({ color: '#1d6a46', side: THREE.DoubleSide }));   // the upper half of a tube, lying along the counter
-        sh.rotation.x = Math.PI / 2; sh.position.set(bx, ly + .3, bz); g.add(sh);
-        const glow = new THREE.Mesh(new THREE.PlaneGeometry(.1, .34), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff1cf').multiplyScalar(1.5) })); glow.rotation.x = Math.PI / 2; glow.position.set(bx, ly + .29, bz); g.add(glow);
-        const pool = new THREE.Mesh(new THREE.PlaneGeometry(.7, .5), new THREE.MeshBasicMaterial({ map: world.softTex(), color: '#ffdca0', transparent: true, opacity: .45, depthWrite: false, blending: THREE.AdditiveBlending }));
-        pool.rotation.x = -Math.PI / 2; pool.position.set(bx, ly + .002, bz); g.add(pool); }
+      { const bz = zc + 1.25, bx = lx + sd * .04;   // the banker's lamp (2026-11-29: a real one)
+        const base = rbox(.24, .028, .15, .012, '#d2ab62', brass, bx, ly + .014, bz); base.rotation.y = nr;
+        cyl(.028, .034, .02, brass, bx, ly + .036, bz, 18);
+        const stem = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(bx, ly + .04, bz), new THREE.Vector3(bx, ly + .2, bz), new THREE.Vector3(bx - sd * .015, ly + .3, bz), new THREE.Vector3(bx - sd * .05, ly + .335, bz)]), 20, .008, 10), brass); g.add(stem);
+        world.makeCaseEnvNow?.();
+        const glassM = new THREE.MeshStandardMaterial({ color: '#0e5236', roughness: .12, metalness: .15, envMap: world.caseEnv, envMapIntensity: 1.4, side: THREE.FrontSide });
+        const SL = .42, shx = bx - sd * .07, shy = ly + .36;
+        const sh = new THREE.Mesh(new THREE.CylinderGeometry(.085, .085, SL, 40, 1, true, Math.PI / 2, Math.PI), glassM); sh.rotation.x = Math.PI / 2; sh.position.set(shx, shy, bz); g.add(sh);
+        const inner = new THREE.Mesh(new THREE.CylinderGeometry(.083, .083, SL - .01, 40, 1, true, Math.PI / 2, Math.PI), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff2d0').multiplyScalar(1.3), side: THREE.BackSide, toneMapped: false })); inner.rotation.x = Math.PI / 2; inner.position.set(shx, shy, bz); g.add(inner);   // its cased white glass lining, glowing
+        for (const dz of [-SL / 2, SL / 2]) { const cap = new THREE.Mesh(new THREE.CircleGeometry(.088, 32, 0, Math.PI), brass); cap.position.set(shx, shy, bz + dz); if (dz < 0) cap.rotation.y = Math.PI; g.add(cap); }
+        { const rim = new THREE.Mesh(new THREE.TorusGeometry(.086, .004, 6, 40, Math.PI), brass); rim.rotation.y = Math.PI / 2; rim.position.set(shx, shy, bz); }   // (the cap edges read enough)
+        for (let k = 0; k < 9; k++) { const bead = new THREE.Mesh(new THREE.SphereGeometry(.0045, 6, 4), brass); bead.position.set(shx + sd * .07, shy - .04 - k * .011, bz + .12); g.add(bead); }   // the pull chain
+        { const pb = new THREE.Mesh(new THREE.SphereGeometry(.009, 10, 8), brass); pb.position.set(shx + sd * .07, shy - .14, bz + .12); g.add(pb); }
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(.12, SL - .04), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff1cf').multiplyScalar(1.6), toneMapped: false })); glow.rotation.x = Math.PI / 2; glow.position.set(shx, shy - .05, bz); g.add(glow);
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(.9, .7), new THREE.MeshBasicMaterial({ map: world.softTex(), color: '#ffdca0', transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }));
+        pool.rotation.x = -Math.PI / 2; pool.position.set(shx, ly + .003, bz); pool.rotation.z = Math.PI / 2; g.add(pool); }
+      world.prop('mantel_clock_01', { env: 1 }).then(o => { if (!o) return; world.placeProp(g, o, cx + sd * .02, top + .06, zc + 1.5, -sd * Math.PI / 2); });   // (2026-11-29) a carved mantel clock against the grille
+      // (2026-11-29) the teller's things: a brass bell, an ink stamp on its pad, an open ledger, a note-counting machine
+      { const bz = zc + 1.7, bx = lx + sd * .02; cyl(.045, .05, .012, K.steelM, bx, ly + .006, bz, 24);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(.045, 24, 12, 0, 6.29, 0, Math.PI / 2), brass); dome.position.set(bx, ly + .012, bz); g.add(dome); cyl(.006, .006, .02, brass, bx, ly + .066, bz, 8); cyl(.012, .012, .006, brass, bx, ly + .078, bz, 12); }
+      { const bz = zc - 1.7, bx = lx;
+        rbox(.1, .014, .14, .004, '#2a2a2a', K.steelM, bx, ly + .007, bz); box(.08, .002, .12, '#3a1a5a', K.leatherM, bx, ly + .015, bz);
+        rbox(.05, .02, .07, .004, '#6a442a', K.woodM, bx + sd * .1, ly + .01, bz + .02); cyl(.012, .016, .07, K.woodM, bx + sd * .1, ly + .055, bz + .02, 12); const knob = new THREE.Mesh(new THREE.SphereGeometry(.02, 12, 8), K.woodM); knob.position.set(bx + sd * .1, ly + .1, bz + .02); g.add(knob); }
+      { const bz = zc - 2.0, bx = lx - sd * .02, page = canvasTex((c, w, h) => { c.fillStyle = '#f3ead6'; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(120,90,60,.35)'; c.lineWidth = 1;
+          for (let y = h * .12; y < h; y += h * .06) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); } c.strokeStyle = 'rgba(160,40,40,.5)'; c.beginPath(); c.moveTo(w * .7, 0); c.lineTo(w * .7, h); c.stroke();
+          c.fillStyle = 'rgba(40,40,90,.75)'; c.font = `italic ${h * .04}px Georgia`; for (let y = h * .17, i = 0; y < h * .9; y += h * .06, i++) { c.fillText(['Recd', 'Paid', 'Ex.', 'Dep.'][i % 4] + ' - ' + (100 + i * 37) % 900, w * .06, y); c.fillText('\u20b9 ' + ((i * 271) % 9000 + 500), w * .73, y); } }, 256 * S, 360 * S);
+        for (const k of [-1, 1]) { const pg = new THREE.PlaneGeometry(.17, .24); pg.rotateX(-Math.PI / 2); pg.rotateZ(k * .04); const o = add(pg, new THREE.MeshBasicMaterial({ map: page }), bx, ly + .012, bz + k * .087); o.rotation.y = nr; }
+        rbox(.26, .01, .37, .004, '#5a1e1a', K.leatherM, bx, ly + .005, bz); }
+      { const bz = zc + 1.95, bx = lx - sd * .03;
+        rbox(.24, .12, .2, .02, '#e8e2d4', T.creamM, bx, ly + .06, bz); box(.15, .03, .16, '#2a2a2a', K.steelM, bx - sd * .03, ly + .135, bz);
+        const disp = new THREE.Mesh(new THREE.PlaneGeometry(.07, .025), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3b2a').multiplyScalar(1.4), toneMapped: false })); disp.rotation.y = face; disp.position.set(bx - sd * .121, ly + .09, bz); g.add(disp); }
+      { const glassT = canvasTex((c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = 'rgba(220,235,230,.08)'; c.fillRect(0, 0, w, h);
+          const gr = c.createLinearGradient(0, h * .3, 0, h * .55); gr.addColorStop(0, '#f6dc96'); gr.addColorStop(.5, '#c99a3c'); gr.addColorStop(1, '#8a6420');
+          c.textAlign = 'center'; for (let i = 0; i < nb; i++) { const x = (i + .5) * w / nb;
+            c.font = `500 ${h * .2}px "Bodoni Moda", Georgia, serif`; c.fillStyle = 'rgba(40,25,8,.5)'; c.fillText('CASHIER', x + 2, h * .5 + 2); c.fillStyle = gr; c.fillText('CASHIER', x, h * .5);
+            c.font = `italic 500 ${h * .12}px "Bodoni Moda", Georgia, serif`; c.fillText('No. ' + (i + 1), x, h * .72); } }, 2048 * S, 256 * S);
+        const pane = new THREE.Mesh(new THREE.PlaneGeometry(len, gy1 - gy0), new THREE.MeshBasicMaterial({ map: glassT, transparent: true, depthWrite: false }));
+        pane.rotation.y = face; pane.position.set(gx - sd * .03, (gy0 + gy1) / 2, zc); pane.renderOrder = 2; pane.raycast = () => {}; g.add(pane); }
       // three uncut sheets, clipped to a brass rail above the counter
       const sx = sd * (xw - .045), railY = 5.3, rx = sd * (xw - .09);
       const rail = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, len, 10), brass); rail.rotation.x = Math.PI / 2; rail.position.set(rx, railY, zc); g.add(rail);
@@ -151,7 +203,7 @@ export function bankSteps(world, hall, HALL_H) {
     // ---------------------------------------------------------------- 3 · the vault door, ajar in the end wall (kept quiet: spun brass, two grooves, a plain wheel), bundles on a trolley beside it
     () => {
       const VY = 1.85, VZ = z1 - .02, RO = 1.5, D = .42, F = VZ - D;
-      const inside = canvasTex((c, w, h) => {   // the strongroom, painted in perspective: deposit boxes on three walls, warm light
+      const inside = null && canvasTex((c, w, h) => {   // (retired 2026-11-29: the interior-mapped room below replaces this painted one) the strongroom, painted in perspective: deposit boxes on three walls, warm light
         c.fillStyle = '#17120c'; c.fillRect(0, 0, w, h);
         const bx0 = w * .3, by0 = h * .27, bx1 = w * .7, by1 = h * .7;
         const glow = c.createRadialGradient(w / 2, h * .42, 10, w / 2, h * .5, w * .6); glow.addColorStop(0, 'rgba(255,214,150,.5)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
@@ -170,7 +222,60 @@ export function bankSteps(world, hall, HALL_H) {
         c.globalCompositeOperation = 'lighter'; c.fillStyle = glow; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'source-over';
         const vg = c.createRadialGradient(w / 2, h / 2, w * .25, w / 2, h / 2, w * .5); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.75)'); c.fillStyle = vg; c.fillRect(0, 0, w, h);
       }, 1024 * S, 1024 * S);
-      const back = new THREE.Mesh(new THREE.CircleGeometry(RO, 64), new THREE.MeshBasicMaterial({ map: inside })); back.rotation.y = Math.PI; back.position.set(0, VY, VZ - .004); g.add(back);
+      // (2026-11-29, his pick "C") the strongroom behind the door is a real-looking room: the disc in the opening ray-casts a box of brass deposit boxes,
+      // a marble floor and a glowing ceiling ("interior mapping", as games do rooms behind windows): it shifts with you like real depth, for one disc
+      const boxes = canvasTex((c, w, h) => { c.fillStyle = '#20150a'; c.fillRect(0, 0, w, h); const nx = 4, ny = 5, bw = w / nx, bh = h / ny;
+        for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = i * bw, y = j * bh, lg = c.createLinearGradient(x, y, x + bw * .3, y + bh);
+          const t = .88 + R() * .2; lg.addColorStop(0, `rgb(${236 * t | 0},${200 * t | 0},${126 * t | 0})`); lg.addColorStop(.55, `rgb(${190 * t | 0},${146 * t | 0},${74 * t | 0})`); lg.addColorStop(1, `rgb(${140 * t | 0},${100 * t | 0},${44 * t | 0})`);
+          c.fillStyle = lg; c.fillRect(x + 5, y + 5, bw - 10, bh - 10);
+          c.strokeStyle = 'rgba(255,240,200,.5)'; c.lineWidth = 2; c.strokeRect(x + 9, y + 9, bw - 18, bh - 18); c.strokeStyle = 'rgba(60,38,10,.6)'; c.strokeRect(x + 12, y + 12, bw - 24, bh - 24);
+          c.fillStyle = '#f3e3b8'; c.fillRect(x + bw * .36, y + bh * .2, bw * .28, bh * .13); c.fillStyle = '#5a3d14'; c.font = `${bh * .09 | 0}px serif`; c.textAlign = 'center'; c.fillText(String(100 + i * 7 + j * 31 + (R() * 9 | 0)), x + bw * .5, y + bh * .3);
+          c.fillStyle = '#3a2508'; c.beginPath(); c.arc(x + bw * .5, y + bh * .6, bw * .05, 0, 6.29); c.fill(); c.fillRect(x + bw * .49, y + bh * .6, bw * .02, bh * .1); }
+      }, 512 * S, 640 * S);
+      boxes.wrapS = boxes.wrapT = THREE.RepeatWrapping;
+      const vfloor = world.loader.load('assets/materials/checker_bank.jpg'); vfloor.colorSpace = THREE.SRGBColorSpace; vfloor.wrapS = vfloor.wrapT = THREE.RepeatWrapping;
+      // the back wall of the strongroom (2026-11-29, his ask): brass-edged shelves stacked with his own ₹ bundles, the middle shelf showing them face-out
+      const backC = document.createElement('canvas'); backC.width = backC.height = 1024 * S; const backT = new THREE.CanvasTexture(backC); backT.colorSpace = THREE.SRGBColorSpace; backT.anisotropy = 4;
+      { const pics = [1, 2, 3].map(k => `assets/wall/currency/bundle_${k}.jpg`), ims = []; world.prepAdd?.();
+        const draw = () => { const c = backC.getContext('2d'), w = backC.width, h = backC.height, rows = 5, rh = h / rows;
+          c.fillStyle = '#1b130b'; c.fillRect(0, 0, w, h);
+          const tint = ims.map(im => { const t = document.createElement('canvas'); t.width = t.height = 1; const x = t.getContext('2d'); x.drawImage(im, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; });
+          for (let r = 0; r < rows; r++) { const y0 = r * rh, base = y0 + rh * .9;
+            const bg = c.createLinearGradient(0, y0, 0, base); bg.addColorStop(0, '#2a1c0f'); bg.addColorStop(1, '#5a4026'); c.fillStyle = bg; c.fillRect(0, y0, w, rh * .9);   // the shelf's shadowed back
+            if (r === 2) { // face-out: the bundles stood up on the shelf, leaning a touch, the real designs
+              const bw = w / 3.9, bh = bw * 339 / 768; for (let i = 0; i < 3; i++) { const im = ims[i % 3], x = w * .07 + i * bw * 1.18; c.save(); c.translate(x + bw / 2, base); c.rotate((R() - .5) * .05); c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 14 * S; c.drawImage(im, -bw / 2, -bh * 1.02, bw, bh); c.restore(); }
+            } else { // stacks of his bundles lying flat, seen a little from above: each one its printed top (the real design, foreshortened) over a banded paper edge
+              let x = w * .025; while (x < w * .93) { const k = R() * 3 | 0, im = ims[k], [cr, cg, cb] = tint[k], bw = w * .185, top = bw * 339 / 768 * .32, edge = rh * .085, n = 3 + (R() * 4 | 0);
+                for (let s = n - 1; s >= 0; s--) { const yy = base - (s + 1) * edge, xx = x + (R() - .5) * 5 * S;
+                  const lg = c.createLinearGradient(0, yy, 0, yy + edge); lg.addColorStop(0, `rgb(${Math.min(255, cr * 1.1) | 0},${Math.min(255, cg * 1.1) | 0},${Math.min(255, cb * 1.1) | 0})`); lg.addColorStop(1, `rgb(${cr * .55 | 0},${cg * .55 | 0},${cb * .55 | 0})`);
+                  c.fillStyle = lg; c.fillRect(xx, yy, bw, edge - S);
+                  c.fillStyle = 'rgba(255,255,255,.16)'; for (let l = 1; l < 4; l++) c.fillRect(xx, yy + l * edge / 4, bw, .8 * S);   // the sheets' edges
+                  c.fillStyle = '#f1e6c9'; c.fillRect(xx + bw * .44, yy, bw * .12, edge - S);   // the band
+                  if (s === n - 1) { c.drawImage(im, xx, yy - top, bw, top); c.fillStyle = 'rgba(255,255,255,.1)'; c.fillRect(xx, yy - top, bw, top * .25); c.fillStyle = '#f1e6c9'; c.fillRect(xx + bw * .44, yy - top, bw * .12, top); } }
+                x += bw + w * (.012 + R() * .016); } }
+            const sg = c.createLinearGradient(0, base, 0, base + rh * .1); sg.addColorStop(0, '#e2bd72'); sg.addColorStop(.35, '#9c7434'); sg.addColorStop(1, '#3a2810'); c.fillStyle = sg; c.fillRect(0, base, w, rh * .1);   // the brass shelf edge
+          }
+          for (const x of [0, w - 10 * S]) { c.fillStyle = '#7a5a26'; c.fillRect(x, 0, 10 * S, h); }
+          backT.needsUpdate = true; world.prepTick?.(); };
+        let left = pics.length; pics.forEach((u, i) => { const im = new Image(); im.onload = im.onerror = () => { ims[i] = im; if (--left === 0) draw(); }; im.src = u; }); }
+      const roomU = { uBox: { value: boxes }, uBack: { value: backT }, uFloor: { value: vfloor }, uCam: { value: new THREE.Vector3() }, uW: { value: 3.4 }, uH: { value: 3.5 }, uD: { value: 3.6 }, uY0: { value: -VY } };
+      const roomM = new THREE.ShaderMaterial({ uniforms: roomU,
+        vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform sampler2D uBox, uBack, uFloor; uniform vec3 uCam; uniform float uW, uH, uD, uY0; varying vec3 vP;
+          void main(){
+            vec3 ro = uCam, rd = normalize(vP - uCam);
+            float tx = (sign(rd.x) * uW * .5 - ro.x) / rd.x, ty = (rd.y > 0.0 ? uY0 + uH - ro.y : uY0 - ro.y) / rd.y, tz = (-uD - ro.z) / rd.z;
+            float t = min(min(tx, ty), tz); vec3 p = ro + rd * t, col;
+            if (t == tz) col = texture2D(uBack, vec2(p.x / uW + .5, (p.y - uY0) / uH)).rgb * 1.15;
+            else if (t == tx) col = texture2D(uBox, vec2(-p.z * sign(rd.x) / 1.0, p.y / .8)).rgb * .78;
+            else if (rd.y < 0.0) col = texture2D(uFloor, p.xz / 3.6).rgb * .6;
+            else { float gl = 1.0 - smoothstep(.15, 1.2, length(p.xz - vec2(0.0, -uD * .5))); col = vec3(1.0, .86, .62) * (.3 + 1.9 * gl); }
+            float depth = clamp(-p.z / uD, 0.0, 1.0), up = smoothstep(uY0, uY0 + uH, p.y);
+            col *= mix(1.25, .5, depth) * (.62 + .55 * up) * vec3(1.06, .95, .8);
+            gl_FragColor = vec4(col, 1.0);
+          }` });
+      const back = new THREE.Mesh(new THREE.CircleGeometry(RO, 64), roomM); back.rotation.y = Math.PI; back.position.set(0, VY, VZ - .05); g.add(back);   // (in front of the dado and its rail, which showed through the opening's foot)
+      back.onBeforeRender = (r, sc, cam) => { roomU.uCam.value.copy(cam.position); back.worldToLocal(roomU.uCam.value); };   // the camera, in the disc's own frame (the room lies behind it, along -z)
       const tunnel = new THREE.CylinderGeometry(RO, RO, D, 64, 1, true); tunnel.rotateX(Math.PI / 2); lit(tunnel, '#8a7552', .35);
       add(tunnel, K.M(null, { side: THREE.DoubleSide }), 0, VY, VZ - D / 2);
       // the frame: one clean brass ring and a fine lip, in a thin verde surround
@@ -184,10 +289,15 @@ export function bankSteps(world, hall, HALL_H) {
         for (let k = 0; k < 260; k++) { const r = R() * w * .5; c.strokeStyle = `rgba(${R() < .5 ? '255,244,214' : '110,80,30'},${.03 + R() * .04})`; c.lineWidth = 1; c.beginPath(); c.arc(cx, cy, r, 0, 6.29); c.stroke(); }
         for (const r of [.44, .2]) { c.strokeStyle = 'rgba(90,62,20,.55)'; c.lineWidth = 3; c.beginPath(); c.arc(cx, cy, w * r, 0, 6.29); c.stroke(); c.strokeStyle = 'rgba(255,244,214,.45)'; c.lineWidth = 1.5; c.beginPath(); c.arc(cx, cy, w * r + 3, 0, 6.29); c.stroke(); }
       }, 1024 * S, 1024 * S);
-      const steel = canvasTex((c, w, h) => { c.fillStyle = '#3b3833'; c.fillRect(0, 0, w, h); c.fillStyle = '#56524a';
-        for (let i = 0; i < 6; i++) { c.save(); c.translate(w / 2, h / 2); c.rotate(i / 6 * 6.283); c.fillRect(-w * .02, w * .1, w * .04, w * .36); c.restore(); }
-        c.fillStyle = '#6a655b'; c.beginPath(); c.arc(w / 2, h / 2, w * .1, 0, 6.29); c.fill(); }, 512 * S, 512 * S);
-      const pivot = new THREE.Group(); pivot.position.set(-RO, VY, F); pivot.rotation.y = .62; g.add(pivot);
+      const steel = canvasTex((c, w, h) => {   // the inner face (seen now the door stands open): brushed steel, brass locking bars to the bolts, a brass hub
+        const cx = w / 2, cy = h / 2, gr = c.createRadialGradient(cx * .8, cy * .7, 10, cx, cy, w * .6); gr.addColorStop(0, '#c9c6bf'); gr.addColorStop(.7, '#8f8b83'); gr.addColorStop(1, '#5f5b54'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+        for (let k = 0; k < 900; k++) { const y = R() * h; c.fillStyle = `rgba(${R() < .5 ? '255,255,255' : '40,38,34'},${.04 + R() * .05})`; c.fillRect(0, y, w, 1); }
+        for (const r of [.46, .3]) { c.strokeStyle = 'rgba(40,38,34,.55)'; c.lineWidth = 4; c.beginPath(); c.arc(cx, cy, w * r, 0, 6.29); c.stroke(); }
+        for (let i = 0; i < 8; i++) { c.save(); c.translate(cx, cy); c.rotate(i / 8 * 6.283 + Math.PI / 8); const lg = c.createLinearGradient(-w * .02, 0, w * .02, 0); lg.addColorStop(0, '#9c7636'); lg.addColorStop(.5, '#f0d48e'); lg.addColorStop(1, '#9c7636');
+          c.fillStyle = lg; c.fillRect(-w * .018, w * .11, w * .036, w * .36); c.fillStyle = '#5a4214'; c.beginPath(); c.arc(0, w * .47, w * .025, 0, 6.29); c.fill(); c.restore(); }
+        const hub = c.createRadialGradient(cx - w * .03, cy - w * .03, 4, cx, cy, w * .13); hub.addColorStop(0, '#fbe7b0'); hub.addColorStop(1, '#a37b38'); c.fillStyle = hub; c.beginPath(); c.arc(cx, cy, w * .12, 0, 6.29); c.fill();
+      }, 1024 * S, 1024 * S);
+      const pivot = new THREE.Group(); pivot.position.set(-RO, VY, F); pivot.rotation.y = 1.72; g.add(pivot);   // (wide open: the strongroom shows behind)
       const dg = new THREE.CylinderGeometry(RO - .04, RO - .04, .36, 96); dg.rotateX(Math.PI / 2); dg.translate(RO, 0, .18); lit(dg, '#d8b066', .45);
       const edge = K.M(canvasTex((c, w, h) => { c.fillStyle = '#c9a052'; c.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 3) { c.fillStyle = `rgba(${R() < .5 ? '255,236,190' : '80,55,15'},.12)`; c.fillRect(0, y, w, 1); } }, 512, 64));
       add(dg, [edge, new THREE.MeshBasicMaterial({ map: steel }), new THREE.MeshBasicMaterial({ map: doorFace, color: new THREE.Color(.95, .93, .9) })], 0, 0, 0, pivot);
@@ -213,32 +323,27 @@ export function bankSteps(world, hall, HALL_H) {
 
     // ---------------------------------------------------------------- 4 · the left wall is all records: past the covers, a listening console where the visitor picks what plays
     () => {
-      const sd = PLAYER.side, face = -sd * Math.PI / 2, zc = PLAYER.z, cx = sd * (xw - .41), len = 3.0, H0 = .17, top = .79, CD = .74;   // a deep console, so a big turntable sits on it
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(.016, .01, H0, brass, cx + sx * (CD / 2 - .06), H0 / 2, zc + sz * (len / 2 - .1), 8);
-      box(CD, top - H0, len, '#5c3a22', K.woodM, cx, (H0 + top) / 2, zc);
-      const slats = canvasTex((c, w, h) => { c.fillStyle = '#5a3820'; c.fillRect(0, 0, w, h); for (let x = 0; x < w; x += w / 48) { c.fillStyle = 'rgba(20,10,4,.55)'; c.fillRect(x, 0, 3, h); c.fillStyle = 'rgba(255,220,180,.08)'; c.fillRect(x + 3, 0, 2, h); }
-        c.strokeStyle = 'rgba(15,8,3,.9)'; c.lineWidth = 6; for (const k of [1, 2]) { c.beginPath(); c.moveTo(w * k / 3, 0); c.lineTo(w * k / 3, h); c.stroke(); }
-        c.fillStyle = '#d2ab62'; for (const k of [0, 1, 2]) c.fillRect(w * (k / 3 + 1 / 6) - 14, h * .45, 28, 6); }, 1024 * S, 256 * S);
-      const fr = new THREE.Mesh(new THREE.PlaneGeometry(len - .04, top - H0 - .06), new THREE.MeshBasicMaterial({ map: slats, color: new THREE.Color(.92, .88, .84) })); fr.rotation.y = face; fr.position.set(cx - sd * (CD / 2 + .002), (H0 + top) / 2, zc); g.add(fr);
-      rbox(CD + .04, .035, len + .06, .012, '#6a442a', K.woodM, cx, top + .017, zc);
-      const T0 = top + .035;
+      const sd = PLAYER.side, face = -sd * Math.PI / 2, zc = PLAYER.z, cx = sd * (xw - .56), len = 3.0, H0 = .17, top = .79, CD = .74;   // a deep console, so a big turntable sits on it
+      // (2026-11-29, his pick "C") the turntable stands on a block of real verde marble with a brass plinth and a brass lip, like a museum piece
+      const PW = .92, PL = 1.08, PH = top;   // plinth footprint (the big display turntable is .71 x .85)
+      T.realVerde = T.realVerde || K.M(img('assets/materials/marble_green.jpg'));
+      rbox(PW + .06, .07, PL + .06, .01, '#d2ab62', brass, cx, .035, zc);                       // brass foot
+      rbox(PW, PH - .1, PL, .012, '#ffffff', T.realVerde, cx, .07 + (PH - .1) / 2, zc);             // marble block
+      rbox(PW + .04, .035, PL + .04, .01, '#d2ab62', brass, cx, top + .017 - .03, zc);              // brass lip
+      const T0 = top + .005;
       // the turntable: whichever record the visitor picks
       const tt = new THREE.Group(); tt.position.set(cx, T0, zc); tt.scale.setScalar(1.7); g.add(tt);   // a big display turntable: the record reads from the stop
       rbox(.42, .08, .5, .015, '#4a2e1c', K.woodM, 0, .04, 0, tt);
       cyl(.175, .175, .018, black, 0, .089, 0, 48, tt);
       const recG = new THREE.CircleGeometry(.158, 96); recG.rotateX(-Math.PI / 2);
-      const recM = new THREE.MeshBasicMaterial({ map: world.recTex?.['01'] || img('assets/wall/albums/rec_01.jpg') });
-      const disc = add(recG, recM, 0, .1, 0, tt); spin(disc, -1.0, 'y');   // turning slowly enough to read the cover
+      const picT = Object.fromEntries(RECORDS.map(r => [r.file, img(`assets/wall/albums/pic_${r.file}.jpg`)]));   // (2026-11-29) picture discs: the whole cover on the record's face
+      const recM = new THREE.MeshBasicMaterial({ map: picT['01'] });
+      const disc = add(recG, recM, 0, .1, 0, tt); spin(disc, -.55, 'y');   // turning slowly enough to read the cover
       cyl(.004, .004, .02, brass, 0, .105, 0, 8, tt);
       cyl(.028, .032, .035, brass, sd * .19, .1, .2, 16, tt);
       rod(new THREE.Vector3(sd * .19, .125, .2), new THREE.Vector3(sd * .15, .115, -.02), .006, brass, tt);
       box(.03, .012, .05, '#202020', K.steelM, sd * .148, .108, -.04, tt);   // the arm rests at the outer groove, clear of the label
-      // speakers either side, the cloth turned to the room
-      const cloth = canvasTex((c, w, h) => { c.fillStyle = '#2a2420'; c.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 2) { c.fillStyle = `rgba(80,70,60,${.15 + R() * .1})`; c.fillRect(0, y, w, 1); }
-        for (const [y, r] of [[.33, .26], [.74, .14]]) { const gr = c.createRadialGradient(w / 2, h * y, 2, w / 2, h * y, w * r); gr.addColorStop(0, 'rgba(0,0,0,.45)'); gr.addColorStop(.85, 'rgba(0,0,0,.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = gr; c.beginPath(); c.arc(w / 2, h * y, w * r, 0, 6.29); c.fill(); } }, 256, 384);
-      for (const dz of [-1.2, 1.2]) { box(.3, .46, .3, '#5c3a22', K.woodM, cx, T0 + .23, zc + dz);
-        const f = new THREE.Mesh(new THREE.PlaneGeometry(.26, .42), new THREE.MeshBasicMaterial({ map: cloth })); f.rotation.y = face; f.position.set(cx - sd * .152, T0 + .23, zc + dz); g.add(f); }
-      shade('rect', .9, len + .5, .3, cx - sd * .05, zc);
+      shade('rect', 1.5, 1.7, .42, cx - sd * .05, zc);
       // the four sleeves on a brass ledge above: click one to put it on
       const ledgeY = 1.42, lxw = sd * (xw - .07);
       box(.1, .025, 2.0, '#d2ab62', brass, sd * (xw - .05), ledgeY, zc);
@@ -249,6 +354,14 @@ export function bankSteps(world, hall, HALL_H) {
         m.position.y = .2; m.rotation.x = -.09; holder.add(m);
         m.userData = { type: 'record', k, title: r.title }; world.interactive.push(m); return { holder, m };
       });
+      // the sleeves live in a brass-framed glass case on the wall (the glass never takes the click)
+      { const cz0 = zc - 1.12, cz1 = zc + 1.12, cy0 = ledgeY - .12, cy1 = ledgeY + .62, fx = sd * (xw - .2);
+        for (const y of [cy0, cy1]) box(.05, .03, cz1 - cz0 + .03, '#d2ab62', brass, fx, y, (cz0 + cz1) / 2);
+        for (const z of [cz0, cz1]) box(.05, cy1 - cy0, .03, '#d2ab62', brass, fx, (cy0 + cy1) / 2, z);
+        for (const z of [cz0, cz1]) box(.2, .025, .025, '#d2ab62', brass, sd * (xw - .1), cy1, z);
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(cz1 - cz0, cy1 - cy0), new THREE.MeshBasicMaterial({ color: '#dfeee8', transparent: true, opacity: .07, depthWrite: false }));
+        glass.rotation.y = face; glass.position.set(fx - sd * .01, (cy0 + cy1) / 2, (cz0 + cz1) / 2); glass.raycast = () => {}; g.add(glass);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(.02, .012, cz1 - cz0 - .06), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe2b0').multiplyScalar(1.6) })); strip.position.set(sd * (xw - .12), cy1 - .03, (cz0 + cz1) / 2); g.add(strip); }
       // the plate above says what is playing
       const plateC = document.createElement('canvas'); plateC.width = 512; plateC.height = 160;
       const plateT = new THREE.CanvasTexture(plateC); plateT.colorSpace = THREE.SRGBColorSpace;
@@ -256,21 +369,21 @@ export function bankSteps(world, hall, HALL_H) {
         c.strokeStyle = 'rgba(80,55,15,.7)'; c.lineWidth = 3; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = '#3a2508'; c.textAlign = 'center';
         c.font = `600 ${h * .2}px ${SANS}`; c.fillText('NOW PLAYING', w / 2, h * .38); c.font = `italic 500 ${h * .3}px ${SERIF}`; c.fillText(title, w / 2, h * .76); plateT.needsUpdate = true; };
       drawPlate(RECORDS[0].title);
-      const pl = new THREE.Mesh(new THREE.PlaneGeometry(.62, .2), new THREE.MeshBasicMaterial({ map: plateT })); pl.rotation.y = face; pl.position.set(sd * (xw - .03), 1.66, zc + 1.33); g.add(pl);   // beside the ledge, so the stop can look down at the record and still read it
-      // a crate of records, two velvet poufs, a round rug
-      const kx = sd * (xw - .5), kz = PLAYER.crateZ;
-      for (const [w2, d2, x2, z2] of [[.44, .02, 0, -.18], [.44, .02, 0, .18], [.02, .36, -.21, 0], [.02, .36, .21, 0]]) box(w2, .3, d2, '#b98a58', K.woodM, kx + x2, .16, kz + z2);
-      box(.44, .02, .38, '#a87a4a', K.woodM, kx, .02, kz);
-      const cols = ['#e8483a', '#f7a23a', '#2a6fd6', '#151515', '#e9e1d2', '#7a2a6a', '#1f9a3e', '#c9a646', '#3d4b66', '#d81b60'];
-      for (let i = 0; i < 12; i++) { const o = box(.31, .31, .006, cols[i % cols.length], K.paperM, kx, .19, kz - .15 + i * .026); o.rotation.x = -.12 - R() * .08; }
-      shade('rect', .7, .6, .3, kx, kz);
-      const pouf = new THREE.SphereGeometry(.3, 28, 18); pouf.scale(1, .62, 1); lit(pouf, '#6c1f2c', .55);
-      for (const dz of [-.65, .65]) { add(pouf, K.paperM, sd * 2.95, .19, zc + dz); shade('blob', .8, .8, .35, sd * 2.95, zc + dz); }
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(.5, .16), new THREE.MeshBasicMaterial({ map: plateT })); pl.rotation.y = face; pl.position.set(sd * (xw - .03), 1.62, zc - 1.43); g.add(pl);   // (left of the case: clear of its brass frame, which hid its first letters, and of the museum map in the corner)   // beside the ledge, so the stop can look down at the record and still read it
+      // a chesterfield in deep green velvet facing the record, a brass chandelier above, a big alocasia by the wall (real models, CC0)
+      const kz = PLAYER.crateZ;
+      // (2026-11-29, his ask: better seating) two mid-century leather lounge chairs angled at the record, a leather ottoman between them (real models, CC0)
+      for (const [dz, turn] of [[-.55, .35], [1.35, -.35]]) world.prop('mid_century_lounge_chair', { env: .9 }).then(o => { if (!o) return;
+        const x = sd * 2.35, z = zc + dz; world.placeProp(g, o, x, 0, z, sd * Math.PI / 2 + turn); shade('blob', 1.2, 1.2, .38, x, z); });
+      world.prop('Ottoman_01', { env: .9 }).then(o => { if (!o) return; world.placeProp(g, o, sd * 2.95, 0, zc + .4, .2); shade('blob', .9, .9, .32, sd * 2.95, zc + .4); });
+      world.prop('Chandelier_02', { env: 1.2, scale: 1.25 }).then(o => { if (!o) return; world.placeProp(g, o, sd * 3.3, HALL_H - 2.75, zc + .7);
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, 1.7, 6), brass); cord.position.set(sd * 3.3, HALL_H - .85, zc + .7); g.add(cord); });
+      world.prop('potted_plant_02', { env: .8, scale: 1.7 }).then(o => { world.placeProp(g, o, sd * (xw - .55), 0, zc - 2.75, 0); shade('blob', 1.3, 1.3, .4, sd * (xw - .55), zc - 2.75); });
       const rug = canvasTex((c, w, h) => { const r = w / 2; c.translate(r, r);
         for (const [rr, col] of [[1, '#c9a24e'], [.96, '#1d3b2e'], [.8, '#c9a24e'], [.785, '#5a1d28'], [.45, '#c9a24e'], [.435, '#1d3b2e']]) { c.fillStyle = col; c.beginPath(); c.arc(0, 0, r * rr, 0, 6.29); c.fill(); }
         for (let i = 0; i < 64; i++) { c.save(); c.rotate(i / 64 * 6.283); c.fillStyle = 'rgba(201,162,78,.5)'; c.fillRect(-3, -r * .7, 6, r * .12); c.restore(); }
         for (let k = 0; k < 6000; k++) { c.fillStyle = `rgba(0,0,0,${R() * .06})`; c.fillRect((R() - .5) * w, (R() - .5) * h, 2, 2); } }, 1024 * S, 1024 * S);
-      const rg = new THREE.Mesh(new THREE.CircleGeometry(1.35, 72), new THREE.MeshBasicMaterial({ map: rug, color: new THREE.Color(.85, .82, .8) })); rg.rotation.x = -Math.PI / 2; rg.position.set(sd * 3.05, .008, zc); g.add(rg);
+      const rg = new THREE.Mesh(new THREE.CircleGeometry(1.35, 72), new THREE.MeshBasicMaterial({ map: rug, color: new THREE.Color(.85, .82, .8) })); rg.rotation.x = -Math.PI / 2; rg.position.set(sd * 2.85, .008, zc + .6); g.add(rg);
       // the hall's bench, as a bank would have it: buttoned green leather on a brass frame
       { const bz = .4, bl = 2.0, seat = new RoundedBoxGeometry(.52, .12, bl, 3, .05); lit(seat, '#2c5440', .55); add(seat, K.paperM, 0, .44, bz);
         const tuft = new THREE.SphereGeometry(.012, 8, 6); for (let i = 0; i < 9; i++) for (const dx of [-.12, .12]) add(tuft, black, dx, .5, bz - .8 + i * .2);
@@ -281,7 +394,7 @@ export function bankSteps(world, hall, HALL_H) {
       const lift = k => sleeves.forEach((s, i) => { s.holder.position.y = ledgeY + .015 + (i === k ? .05 : 0); s.holder.position.x = lxw - sd * (i === k ? .05 : 0); });
       world.recordPlayer = { k: 0, records: RECORDS, play(k) {
         if (k === this.k) return; this.k = k; const r = RECORDS[k];
-        recM.map = world.recTex?.[r.file] || recM.map; recM.needsUpdate = true; drawPlate(r.title); lift(k);
+        recM.map = picT[r.file] || recM.map; recM.needsUpdate = true; drawPlate(r.title); lift(k);
         dispatchEvent(new CustomEvent('navgod-record', { detail: { k, ...r } }));
       } };
       lift(0);
@@ -291,10 +404,10 @@ export function bankSteps(world, hall, HALL_H) {
 
 /* Hall 05's records: the four covers, in wall order. To add a song later: put the file in assets/audio/ and set song: 'assets/audio/<name>.mp3' */
 export const RECORDS = [
-  { file: '01', title: 'In Rainbows', artist: 'Radiohead', song: null },
-  { file: '03', title: 'Beta', artist: 'Peter Cat Recording Co.', song: null },
-  { file: '04', title: 'Dig Your Own Hole', artist: 'The Chemical Brothers', song: null },
-  { file: '05', title: 'Afternoon Ragas', artist: 'Nikhil Banerjee', song: null },
+  { file: '01', title: 'In Rainbows', artist: 'Radiohead', song: 'assets/audio/rec_01.mp3' },
+  { file: '03', title: 'Beta', artist: 'Peter Cat Recording Co.', song: 'assets/audio/rec_03.mp3' },
+  { file: '04', title: 'Dig Your Own Hole', artist: 'The Chemical Brothers', song: 'assets/audio/rec_04.mp3' },
+  { file: '05', title: 'Afternoon Ragas', artist: 'Nikhil Banerjee', song: 'assets/audio/rec_05.mp3' },
 ];
 const TELLER = { side: -1, z: 4.1, len: 4.6 };                 // the right wall (as you walk in), past the notes
 const PLAYER = { side: 1, z: -.6, crateZ: 1.55 };              // the left wall, before the covers

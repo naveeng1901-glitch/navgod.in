@@ -807,3 +807,6 @@ html[data-device=phone] #contact-sheet:not([hidden]){display:block;position:fixe
 /* the story told during the butterfly-to-worm transformation: Bodoni italic, a softer voice than the instructions */
 #guide.story{font:italic 400 clamp(18px,1.6vw,24px)/1.3 var(--bodoni);max-width:min(30em,calc(100vw - 48px))}
 @media (prefers-reduced-motion:reduce){#contact-sheet .cs-card,#contact-sheet .cs-dim{transition:none}}
+
+/* 2026-11-29: a quick double tap on Next (or any control) must never zoom the page on a phone */
+html{touch-action:manipulation}button,a,[role=button],#dock,#dock *,#turn-left,#turn-right{touch-action:manipulation}

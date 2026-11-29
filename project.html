@@ -139,6 +139,12 @@ h1{margin:0;font-weight:700;font-size:clamp(52px,9.5vw,152px);line-height:.88;le
   .next{grid-template-columns:1fr}
   .inuse{flex-direction:column;max-width:none!important}.inuse figure{flex:none;width:100%}
 }
+/* 2026-11-29: any picture opens full screen to look closer: pinch, wheel or double-tap to zoom, drag to move (every device) */
+#zv{position:fixed;inset:0;z-index:99;background:rgba(14,11,9,.94);display:none;touch-action:none;overflow:hidden;cursor:grab}
+#zv.on{display:block}#zv img{position:absolute;left:50%;top:50%;max-width:none;transform-origin:0 0;user-select:none;-webkit-user-drag:none;will-change:transform}
+#zv button{position:fixed;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));z-index:2;font:500 14px/1 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:10px 16px;cursor:pointer;touch-action:manipulation}
+#zv .zh{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);color:rgba(255,255,255,.7);font:13px/1.3 system-ui,sans-serif;pointer-events:none}
+main img{cursor:zoom-in}
 </style>
 </head>
 <body>
@@ -243,6 +249,30 @@ h1{margin:0;font-weight:700;font-size:clamp(52px,9.5vw,152px);line-height:.88;le
       <a class="prev" href="?p=${prev.slug}${keep}">Back to ${e(prev.title)}</a>
     </div>`;
 })();
+/* the picture viewer: tap any picture; pinch / wheel / double-tap zoom, drag pans, Esc or the button closes */
+(() => {
+  const zv = document.createElement('div'); zv.id = 'zv'; zv.innerHTML = '<img alt=""><button type="button">Close</button><div class="zh">Pinch or scroll to zoom · drag to move</div>'; document.body.append(zv);
+  const im = zv.querySelector('img'); let k = 1, x = 0, y = 0, fit = 1; const P = new Map(); let pin = null, lastTap = 0;
+  const draw = () => { im.style.transform = `translate(${x}px,${y}px) scale(${fit * k})`; };
+  const clampPan = () => { const w = im.naturalWidth * fit * k, h = im.naturalHeight * fit * k, W = innerWidth, H = innerHeight;
+    x = w <= W ? -w / 2 : Math.min(-W / 2, Math.max(W / 2 - w, x)); y = h <= H ? -h / 2 : Math.min(-H / 2, Math.max(H / 2 - h, y)); };
+  const zoomAt = (nk, cx, cy) => { nk = Math.min(6, Math.max(1, nk)); const px = cx - innerWidth / 2, py = cy - innerHeight / 2;
+    x = px - (px - x) * nk / k; y = py - (py - y) * nk / k; k = nk; clampPan(); draw(); };
+  const open = src => { im.onload = () => { fit = Math.min(innerWidth / im.naturalWidth, innerHeight / im.naturalHeight); k = 1; x = -im.naturalWidth * fit / 2; y = -im.naturalHeight * fit / 2; draw(); };
+    im.src = src; zv.classList.add('on'); };
+  const close = () => { zv.classList.remove('on'); im.removeAttribute('src'); P.clear(); };
+  document.addEventListener('click', e => { const t = e.target; if (t.tagName === 'IMG' && t.closest('main') && !t.closest('a')) { e.preventDefault(); open(t.currentSrc || t.src); } });
+  zv.querySelector('button').addEventListener('click', close);
+  addEventListener('keydown', e => { if (e.key === 'Escape' && zv.classList.contains('on')) { e.stopPropagation(); close(); } }, true);
+  zv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(k * Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); }, { passive: false });
+  zv.addEventListener('pointerdown', e => { if (e.target.tagName === 'BUTTON') return; zv.setPointerCapture(e.pointerId); P.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (P.size === 2) { const [a, b] = [...P.values()]; pin = { d: Math.hypot(a.x - b.x, a.y - b.y), k }; }
+    else { const now = performance.now(); if (now - lastTap < 300) zoomAt(k > 1.2 ? 1 : 2.5, e.clientX, e.clientY); lastTap = now; } });
+  zv.addEventListener('pointermove', e => { const p = P.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (P.size === 2 && pin) { const [a, b] = [...P.values()]; zoomAt(pin.k * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(20, pin.d), (a.x + b.x) / 2, (a.y + b.y) / 2); }
+    else if (P.size === 1) { x += dx; y += dy; clampPan(); draw(); } });
+  const up = e => { P.delete(e.pointerId); if (P.size < 2) pin = null; }; zv.addEventListener('pointerup', up); zv.addEventListener('pointercancel', up);
+  addEventListener('resize', () => { if (zv.classList.contains('on') && im.naturalWidth) { fit = Math.min(innerWidth / im.naturalWidth, innerHeight / im.naturalHeight); clampPan(); draw(); } });
+})();
 </script>
 </body>
-</html>

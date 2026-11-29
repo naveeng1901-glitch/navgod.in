@@ -61,7 +61,9 @@ export function createSound() {
     bed('packaging', g => loopNoise(false, 'bandpass', 1800, .4, gain(.012, g)));                         // brighter air
     bed('identity', g => { for (const f of [65.4, 98]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(gain(.018, g)); o.start(); } });
     bed('campaigns', g => {   // Meghalaya: soft rain on leaves, a distant roll of thunder-air
-      loopNoise(false, 'bandpass', 3200, .35, gain(.028, g)); loopNoise(false, 'highpass', 7000, .4, gain(.008, g));
+      loopNoise(false, 'bandpass', 3200, .35, gain(.05, g)); loopNoise(false, 'highpass', 7000, .4, gain(.012, g));
+      loopNoise(false, 'bandpass', 1100, .5, gain(.035, g));   // (2026-11-29) the body of real rain: a heavier, lower patter under the hiss
+      { const sw = loopNoise(true, 'lowpass', 900, .5, gain(.03, g)), l2 = ctx.createOscillator(); l2.frequency.value = .045; l2.connect(gain(300, sw.frequency)); l2.start(); }   // gusts: the rain swells and eases
       const drip = loopNoise(true, 'lowpass', 700, .6, gain(.05, g)); const l = ctx.createOscillator(); l.frequency.value = .11; l.connect(gain(220, drip.frequency)); l.start();
     });
     bed('editorial', g => { loopNoise(false, 'highpass', 4000, .5, gain(.004, g)); });   // a quiet room: just the paper
@@ -75,7 +77,9 @@ export function createSound() {
       if (place === 'redesign' && Math.random() < .5) tick(2200, .01);
       if (place === 'backroom') { tick(1400, .02); setTimeout(() => tick(1200, .016), 500); }                     // the clock
       if (place === 'campaigns') {
-        if (Math.random() < .22) bird();                                                                          // a bird in the canopy
+        if (Math.random() < .22) bird();
+        for (let i = 0, n = 2 + (Math.random() * 4 | 0); i < n; i++) setTimeout(() => tick(1600 + Math.random() * 2600, .006 + Math.random() * .008), Math.random() * 1800);   // drops off the leaves
+        if (Math.random() < .05) noiseHit(3.5 + Math.random() * 2, 140, 60, .05, .7, 'lowpass');   // thunder, far off over the hills                                                                          // a bird in the canopy
         if (Math.random() < .35) { loom(); setTimeout(loom, 380 + Math.random() * 120); }                         // the loom: clack, clack
       }
     }, 1000);
