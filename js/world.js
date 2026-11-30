@@ -3307,7 +3307,7 @@ export class Museum {
           tex.image = pre; tex.needsUpdate = true; try { this.renderer.initTexture(tex); } catch (e) {} res(); };
         (pre.decode ? pre.decode() : Promise.resolve()).then(done, () => (pre.complete && pre.naturalWidth ? done() : res())); })); rotLeft--; }   // (decoded off the main thread first: uploading an undecoded picture decodes it on the spot)
       else tex = isRot ? this.loader.load(`assets/museum/bake_${o.name}.jpg`, t => { try { this.renderer.initTexture(t); } catch (e) {} if (--rotLeft <= 0) this.openGate(); }, undefined, () => this.openGate()) : new THREE.Texture();
-      if (isRot && tex && !(tex.image && (tex.image.width || tex.image.length))) {   // (2026-12-01) until the Rotunda's light arrives, a soft stone colour, never black (the empty texture drew black during the descent)
+      if (tex && !(tex.image && (tex.image.width || tex.image.length))) {   // (2026-12-01) until the Rotunda's light arrives, a soft stone colour, never black (the empty texture drew black during the descent)
         const ph = document.createElement('canvas'); ph.width = ph.height = 2; const px = ph.getContext('2d'); px.fillStyle = o.name.includes('floor') ? '#7d7369' : o.name.startsWith('cp_') ? '#5a0c08' : '#cdbfae'; px.fillRect(0, 0, 2, 2);
         const pt = new THREE.CanvasTexture(ph); pt.colorSpace = THREE.SRGBColorSpace; pt.userData.real = tex; tex.userData.waitFor = pt; }   // (a stand-in texture of its own: the real one keeps its own GPU slot)
       if (!isRot) this.prepAdd();
@@ -3356,7 +3356,7 @@ export class Museum {
       const room = isRot ? 'rot' : o.name.split('_')[0];
       (this.bakedMats = this.bakedMats || {})[room] = [...(this.bakedMats?.[room] || []), o.material];
       if (floor && this.Q.reflect) { o.material.transparent = true; o.material.opacity = .9; o.material.depthWrite = false; this.floorOverlays.push(o); o.renderOrder = 1; }   // ~10% reflection: a soft sheen, not a mirror
-      o.material.userData.fade = isRot ? 1 : 0; o.material.userData.loaded = isRot;
+      o.material.userData.fade = (isRot || o.material.map?.userData?.real) ? 1 : 0; o.material.userData.loaded = isRot;
     });
     this.scene.add(gltf.scene); this.bakedScene = gltf.scene;
     { const shells = {}; gltf.scene.traverse(o => { if (o.isMesh && o.name.endsWith('_shell')) shells[o.name.slice(0, -6)] = o; });
@@ -3366,6 +3366,8 @@ export class Museum {
     // once the Rotunda is in, fetch the halls two at a time
     THREE.DefaultLoadingManager.onLoad = () => { 
       if (this._rotIn) return; this._rotIn = true;
+      { const c = navigator.connection, q = /[?&]net=(slow|fast)/.exec(location.search);   // (2026-12-01, his call) on a slow line the later halls' light, CenterPiece and the castle wait until after Enter
+        this.slowNet = q ? q[1] === 'slow' : !!(c && (c.saveData || /(^|-)(2g|3g)$/.test(c.effectiveType || '') || (c.downlink && c.downlink < 5))) || performance.now() > 10000; }
       this.ui.progress && this.ui.progress(.25); this.prepReport();   // the rotunda is in: a quarter of the way
       this.warmUp();
       startHalls();
@@ -3379,27 +3381,28 @@ export class Museum {
     if (preJobs.length) Promise.all(preJobs).then(() => { if (rotLeft <= 0) this.openGate(); if (!THREE.DefaultLoadingManager.itemsLoading) THREE.DefaultLoadingManager.onLoad(); else setTimeout(() => THREE.DefaultLoadingManager.onLoad(), 0); });   // the preloaded Rotunda light is in: carry on (it never went through the loading manager, so its 'all loaded' would not come)
     const startHalls = () => {
       if (this._hallsQueued) return; this._hallsQueued = true;
-      this._bakesP = (async () => { while (later[0]?.first) await later.shift()(); while (later.length) await Promise.all(later.splice(0, 2).map(f => f())); this.prepPart(); })();   // (Hall 01's light first, then every hall's: all before Enter, the Rotunda looks into every hall)   // (no second full warm-up: the bakes add no new shaders, and idleUpload already sends them to the GPU)
+      this._bakesP = (async () => { while (later[0]?.first) await later.shift()(); this._firstBakeDone = true; if (this.slowNet) await this.afterEntry(); while (later.length) await Promise.all(later.splice(0, 2).map(f => f())); this.prepPart(); })();   // (a slow line: Hall 01's light before Enter, the others just after)   // (Hall 01's light first, then every hall's: all before Enter, the Rotunda looks into every hall)   // (no second full warm-up: the bakes add no new shaders, and idleUpload already sends them to the GPU)
       // the packages in Hall 01's vitrines come first, straight after loading and alongside the hall textures (they must be there before anyone walks in)
       (async () => {
         this.prepAdd(4);
         await this.readyP; await new Promise(r => setTimeout(r, 200));
         await this.fillCases(); this.mark('cases'); this.queueAllTextures(); this.prepTick(); await this.compileOnly((this.caseQueue || []).map(q => q.holder)); this.prepTick();   // just the new packages' shaders, in parallel
-        await this.fillDesk(); this.mark('desk'); this.prepTick();
+        if (this.slowNet) this.afterEntry().then(() => this.fillDesk()).then(() => this.compileOnly([this.castle].filter(Boolean))).catch(() => {}); else await this.fillDesk();   // (a slow line: the castle and the lounge's things just after Enter)
+        this.mark('desk'); this.prepTick();
         await this.compileOnly([this.rotundaBenches(), ...this.ceilingTracks()]); this.mark('benches');   // (2026-11-29) curved leather benches between the Rotunda's arches
         this.mergeExtras();   // the Rotunda's halo, the castle and the back room's still props: one mesh per finish (~200 fewer draws), before anything is compiled or rehearsed
         { const its = this.desk?.items || []; its.forEach(it => { it.mesh.visible = true; if (it.ghost) it.ghost.visible = true; });   // the desk's things show as ghosts until you've seen their hall: prepare the solid ones too (they froze the room ~1.5 s on arrival)
           await this.compileOnly([this.desk?.group, this.castle].filter(Boolean)); this.desk?.setVisited(this.visited); }
         this.prepTick();   // the Blender hall too
         { const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded)); }, tw = performance.now();   // (2026-11-30) the Rotunda's and Hall 01's floor shine captured before Enter: without it the floor showed dark in the descent
-          try { await Promise.race([this._bakesP, new Promise(r => setTimeout(r, 20000))]); } catch (e) {}   // (2026-11-30: every hall's light before Enter: through the arches the halls showed their walls and floors arriving)
+          try { await Promise.race([this.slowNet ? (async () => { while (!this._firstBakeDone) await new Promise(r => setTimeout(r, 100)); })() : this._bakesP, new Promise(r => setTimeout(r, 20000))]); } catch (e) {}   // (2026-11-30: every hall's light before Enter: through the arches the halls showed their walls and floors arriving)
           try { await this.captureProbes(); this._probesDone = true; } catch (e) {}
           try { await this.preWalk('rest'); this._restDone = true; } catch (e) {} }   // (every stop rehearsed behind the loader again: run after Enter it froze the descent for 1-1.6 s)
         this._casesDone = true;   // (the heavy one-off building all done: Enter can light once Hall 01's pictures and light are in)
         { const tc = performance.now(), iv = setInterval(() => { this.checkEntry(); if (!this.entryReady && performance.now() - tc > 25000 && ((this.bakedMats?.rot || []).every(x => !x.map?.userData?.real) || performance.now() - tc > 60000)) { console.warn('[NavGod] entry forced', JSON.stringify(this._entryWhy)); this.markEntry(); } if (this.entryReady || this.allReady) clearInterval(iv); }, 250); }   // (a safety net: never held for ever)
         await this._entryP;   // (the way in first)
         // CenterPiece (its page parse blocks ~0.6 s) starts loading now, alongside the bakes and the floors' shine, not after them (~2 s sooner to Enter; laptops; phones load it on the flight in)
-        const cpGo = !this.entered && !this.entryReady && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading, cpP = cpGo ? (this._cpLoading = true, Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
+        const cpGo = !this.entered && !this.entryReady && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading && !this.slowNet, cpP = cpGo ? (this._cpLoading = true, Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
         await this._bakesP; this.mark('bakes');
         if (this.entryReady && !this.allReady) { this.queueAllTextures(); const tq = performance.now(); while ((this._upQ?.length || 0) > 0 && performance.now() - tq < 12000) await new Promise(r => setTimeout(r, 150)); }   // (after Enter: every picture up through the gentle queue first, so the floors' shine capture takes milliseconds, not a 1.4 s freeze)
         if (!this._probesDone) await this.captureProbes();   // the floors' shine: each room seen once, with its own light in
