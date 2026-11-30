@@ -72,6 +72,7 @@ const FLOORS = {
 };
 const Z_STALE = (n, at) => n - at > 3;   // an occlusion answer older than 3 frames is not trusted
 const dir = a => new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+const RED_REVEAL = false;   // (2026-11-30, his call: tried red hall-arch reveals, then back to stone)
 const rightOf = a => new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
 const hallLen = n => Math.max(16, 8 + n * 3.2);
 const CENTER = new THREE.Vector3(0, 2.7, 0);
@@ -818,7 +819,19 @@ export class Museum {
 
   /* ---------- the strip: navgodnavgodnavgod, running round the red walls between the halls ---------- */
   buildStrip() {
-    const H = 1.9, Y = 3.3, r = R - .06;                      // letters ~1.6 m tall, at eye level through the arcade
+    // (2026-11-30, his call) the corner of each hall building's front wall (14.40 m along the hall's axis) pokes ~10 cm in front of the curved red wall,
+    // between the portal frame (3.6 m out) and where it disappears behind the red (4.4 m out): it showed as a beige strip beside the red.
+    // Covered in rows of red that take the red wall's own baked colour at each height (archLiningColours), so it melts into the wall.
+    { const pos = [], col = [], idx = [], meta = [], ROWS = 20;
+      for (let k = 0; k < N; k++) { const a = k * STEP, out = dir(a), tan = rightOf(a);
+        for (const sgn of [-1, 1]) { const b0 = pos.length / 3;
+          for (let j = 0; j <= ROWS; j++) { const h = j / ROWS * WALL_H;
+            for (const u of [3.58, 4.7]) { const v = out.clone().multiplyScalar(14.385).addScaledVector(tan, sgn * u).setY(h); pos.push(v.x, v.y, v.z); col.push(.5, .02, .01); meta.push([a, sgn, h]); } }
+          for (let j = 0; j < ROWS; j++) { const i = b0 + j * 2; idx.push(i, i + 1, i + 3, i, i + 3, i + 2); } } }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.userData.meta = meta; m.raycast = () => {}; this.scene.add(m); this._cornerRed = m; }
+    const H = 1.9, Y = 3.3, r = R - .06;                      // letters ~1.6 m tall, at eye level through the arcade (flat on the red; near each hall it bends onto the red corner piece)
     const c = document.createElement('canvas'), x = c.getContext('2d');
     const font = `800 400px ${SANS}`; x.font = font; x.letterSpacing = '-18px';
     const word = 'navgod', ww = Math.ceil(x.measureText(word).width) + 10;
@@ -826,16 +839,16 @@ export class Museum {
     x.fillStyle = '#0d0d0d'; x.textBaseline = 'alphabetic'; x.fillText(word, 0, 400);
     const tex = new THREE.CanvasTexture(c); tex.wrapS = THREE.RepeatWrapping; tex.anisotropy = 8; tex.colorSpace = THREE.SRGBColorSpace;
     const wordM = H * ww / 512, reps = Math.round(Math.PI * 2 * r / wordM);
-    const half = (ARCH_W / 2 + 2.0) / R;                          // keep well clear of the hall portals (their stone frames are thick)
+    const half = Math.asin(3.62 / (R - .08));                     // (2026-11-30, his call) exactly where the red starts beside each portal frame: on the red only, cut clean at the stone
     this.strip = new THREE.Mesh(new THREE.CylinderGeometry(r, r, H, 360, 1, true), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.BackSide,
       uniforms: { uMap: { value: tex }, uRep: { value: reps }, uOff: { value: 0 }, uN: { value: N }, uHalf: { value: half } },
-      vertexShader: `varying vec2 vUv; varying vec2 vXZ; void main(){ vUv=uv; vXZ=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      vertexShader: `uniform float uN; varying vec2 vUv; varying vec2 vXZ; void main(){ vUv=uv; vXZ=position.xz; vec3 q=position; float hA=atan(q.x,q.z), hS=6.2831853/uN, hK=hA/hS, hD=abs(hK-floor(hK+.5))*hS, hR=length(q.xz); q.xz*=min(hR,14.37/cos(hD))/hR; gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.); }`,
       fragmentShader: `uniform sampler2D uMap; uniform float uRep,uOff,uN,uHalf; varying vec2 vUv; varying vec2 vXZ;
         void main(){
           float vA=atan(vXZ.x,vXZ.y);                                       // per pixel: no seam where the angle wraps (it leaked into hall 03)
           float step_=6.2831853/uN, k=vA/step_, d=abs(k-floor(k+.5))*step_;   // angular distance to the nearest portal
-          float m=smoothstep(uHalf,uHalf+.05,d);
+          float m=step(uHalf,d);
           vec4 t=texture2D(uMap,vec2(fract((1.-vUv.x)*uRep+uOff),vUv.y));
           gl_FragColor=vec4(t.rgb,t.a*m); }`,
     }));
@@ -854,12 +867,12 @@ export class Museum {
       uniforms: { uMap: { value: t2 }, uRep: { value: reps2 }, uOff: { value: 0 }, uN: { value: N }, uHalf: { value: half }, uAmp: { value: 1.25 } },
       vertexShader: `uniform float uN,uAmp; varying vec2 vUv; varying vec2 vXZ;
         void main(){ vUv=uv; vXZ=position.xz; float a=atan(position.x,position.z); vec3 p=position; p.y+=uAmp*sin(a*uN+1.5708);   // rises and dips across each red wall
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
+          vec3 q=p; float hA=atan(q.x,q.z), hS=6.2831853/uN, hK=hA/hS, hD=abs(hK-floor(hK+.5))*hS, hR=length(q.xz); q.xz*=min(hR,14.37/cos(hD))/hR; gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.); }`,
       fragmentShader: `uniform sampler2D uMap; uniform float uRep,uOff,uN,uHalf; varying vec2 vUv; varying vec2 vXZ;
         void main(){
           float vA=atan(vXZ.x,vXZ.y);
           float step_=6.2831853/uN, k=vA/step_, d=abs(k-floor(k+.5))*step_;
-          float m=smoothstep(uHalf,uHalf+.05,d);
+          float m=step(uHalf,d);
           vec4 t=texture2D(uMap,vec2(fract((1.-vUv.x)*uRep-uOff),vUv.y));
           gl_FragColor=vec4(t.rgb,m); }`,
     }));
@@ -1482,6 +1495,13 @@ export class Museum {
     const img = this._rotSample?.naturalWidth ? this._rotSample : rot?.material?.map?.userData?.ktx ? null : rot?.material?.map?.image; if (!img || !img.width) return; this._liningsCol = true;
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = Math.round(256 * img.height / img.width); const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, cv.width, cv.height);
     const rc = new THREE.Raycaster(), tint = rot.material.color.clone();
+    const texel = h => { const px = x.getImageData(Math.min(cv.width - 1, Math.floor(h.uv.x * cv.width)), Math.min(cv.height - 1, Math.floor(h.uv.y * cv.height)), 1, 1).data; return new THREE.Color().setRGB(px[0] / 255, px[1] / 255, px[2] / 255, THREE.SRGBColorSpace); };   // (raw texel: the wall's own tint is applied by sharing its colour, below)
+    const redAt = {};   // (2026-11-30) the red wall's own colour beside each hall, by height: the corner pieces take it row by row, the arch reveals its average
+    if (this._cornerRed) { const cm = this._cornerRed, cc = cm.geometry.attributes.color, rr = new THREE.Raycaster();
+      cm.userData.meta.forEach(([a, sgn, h], i) => { rr.set(dir(a).multiplyScalar(13.2).addScaledVector(rightOf(a), sgn * 4.45).setY(Math.min(WALL_H - .1, Math.max(.1, h))), dir(a)); rr.far = 4;
+        const hit = rr.intersectObject(rot, false)[0]; if (!hit || !hit.uv) return; const c = texel(hit); cc.setXYZ(i, c.r, c.g, c.b);
+        if (h > 1 && h < 7) { const s0 = redAt[a.toFixed(3)] || (redAt[a.toFixed(3)] = [0, 0, 0, 0]); s0[0] += c.r; s0[1] += c.g; s0[2] += c.b; s0[3]++; } });
+      cc.needsUpdate = true; cm.material.color = rot.material.color; }   // (the same Color object: when the bake's brightness changes at Enter, the red pieces change with it)
     for (const m of Object.values(L)) {
       const a = m.userData.a, c = dir(a), sd = new THREE.Vector3(c.z, 0, -c.x), cols = []; m.visible = false;
       for (const r of [R - .5, R - .2, R + .1]) for (const y of [.8, 2, 3.4]) for (const sg of [1, -1]) { rc.set(c.clone().multiplyScalar(r).setY(y), sd.clone().multiplyScalar(sg)); rc.far = 4;
@@ -1489,7 +1509,9 @@ export class Museum {
       m.visible = true; if (!cols.length) continue;
       cols.sort((p, q) => (q[0] + q[1] + q[2]) - (p[0] + p[1] + p[2])); const top = cols.slice(0, Math.max(1, Math.ceil(cols.length * .5)));   // the brighter half
       const avg = top.reduce((s, q) => [s[0] + q[0], s[1] + q[1], s[2] + q[2]], [0, 0, 0]).map(v => v / top.length / 255);
-      const base = new THREE.Color().setRGB(avg[0], avg[1], avg[2], THREE.SRGBColorSpace).multiply(tint), col = m.geometry.attributes.color;
+      // (2026-11-30, his call) the hall arches' inner faces are red, like the red walls beside them (seen through the arcade they showed as a beige strip)
+      if (RED_REVEAL) m.material.color = rot.material.color;
+      const ra = redAt[a.toFixed(3)], base = RED_REVEAL ? (ra ? new THREE.Color(ra[0] / ra[3], ra[1] / ra[3], ra[2] / ra[3]) : new THREE.Color('#8f0805').multiply(new THREE.Color(1, 1, 1).divide(rot.material.color))) : new THREE.Color().setRGB(avg[0], avg[1], avg[2], THREE.SRGBColorSpace).multiply(tint), col = m.geometry.attributes.color;
       m.userData.shade.forEach((k, i) => col.setXYZ(i, base.r * k, base.g * k, base.b * k)); col.needsUpdate = true;
     }
   }
@@ -4592,8 +4614,9 @@ export class Museum {
       else loadFull(L, t.userData.fullSrc, done, () => {});
     } });
   }
-  sharpUpload(nt, rec, set) {   // one sharp picture to the GPU per quiet moment; no mip chain (you stand right at it), so the upload is a plain copy
-    nt.generateMipmaps = false; nt.minFilter = THREE.LinearFilter;
+  sharpUpload(nt, rec, set) {   // one sharp picture to the GPU per quiet moment
+    // (2026-11-30) with its mip chain again: without it a 1536 px picture drawn smaller (walking away, a wall seen whole) shimmered on his phone. The GPU builds the chain in a few ms.
+    nt.generateMipmaps = true; nt.minFilter = THREE.LinearMipmapLinearFilter; nt.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     const q = this._sharpQ || (this._sharpQ = []); q.push([nt, rec, set]); if (this._sharpBusy) return; this._sharpBusy = true;
     const step = () => { const job = q.shift(); if (!job) { this._sharpBusy = false; return; }
       const [t, r, st] = job; if (r.cancel) { t.dispose(); return step(); }
@@ -4800,6 +4823,7 @@ export class Museum {
     this.ui.sound?.listen(this.camera);
     this.updateZones();
     this.composer.render();
+    this.ui.hudSample?.(this.renderer);   // (2026-11-30) the HUD switches its ink to the picture behind it
     this.camera.position.sub(this.sway);
   }
 

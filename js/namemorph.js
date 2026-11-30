@@ -28,8 +28,11 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
   const dpr = L.dpr;
   const cv = document.createElement('canvas'); cv.id = 'name-morph';
   cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
-  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none';
+  cv.style.cssText = 'position:fixed;z-index:20;pointer-events:none';
   document.body.appendChild(cv);
+  // (2026-11-30) never stretched: after a resize or a phone turning, the drawing keeps its own size, centred (stretched, the word slid off the side)
+  const fitCv = () => { const w = cv.width / dpr, h = cv.height / dpr; Object.assign(cv.style, { width: w + 'px', height: h + 'px', left: (innerWidth - w) / 2 + 'px', top: (innerHeight - h) / 2 + 'px' }); };
+  fitCv(); addEventListener('resize', fitCv); cv.__px = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr]; };
   const x = cv.getContext('2d');
   const W = cv.width, H = cv.height;
   const font = s => `800 ${s}px Inter, system-ui, sans-serif`;
@@ -63,7 +66,7 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
   let t = 0, extra = 0, raf, done = false, fellSound = false, last = 0, clock = 0, mode = 'morph';
   let mx = -1e4, my = -1e4, pmx = mx, scatterT = -9, hintNav = 0, hintGod = 0;
   const onWheel = e => { if (mode === 'morph') extra += Math.abs(e.deltaY) * .004; };
-  const onMove = e => { mx = e.clientX * dpr; my = e.clientY * dpr; };
+  const onMove = e => { [mx, my] = cv.__px(e); };
   const onClick = e => {
     if (mode === 'morph') { extra += (t < 1.4 ? 1.4 : t < 1.95 ? 1.95 : END) - t; return; }
     // a click scatters the letters (a click on the eye is the eye's own business: it enters)
@@ -123,7 +126,7 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
     const lineIn = lineReady ? 1 : easeOut(clamp01(t / .6)),   // (handed over already drawn by the loader's butterfly)
           _li = 0, lineOut = easeInOut(clamp01((t - 1.7) / .5));
     const lw = frame.holdP != null ? (quietHold ? 0 : W * .62 * Math.max(.04, frame.holdP)) : W * .62 * Math.max(lineIn, frame.lastHold ? 1 : 0) * (1 - lineOut);   // while loading, the red hairline is the progress bar
-    if (lw > 1) { x.fillStyle = RED; x.fillRect(W / 2 - lw / 2, base0 + fs0 * .22, lw, Math.max(1, dpr)); }
+    if (lw > 1 && false) { x.fillStyle = RED; x.fillRect(W / 2 - lw / 2, base0 + fs0 * .22, lw, Math.max(1, dpr)); }
     // moving text (after the morph): two tapes cross behind the word, and two rows run above and below it
     const mt = clamp01((t - 3.0) / .8) * (1 - fadeOut) * clamp01(1 - (sc - 1) * 1.5);   // gone as soon as the eye starts to open
     if (mt > 0 && MOVING) movingText(mt, v);
@@ -166,7 +169,7 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
     // the hint during the morph, and the whispers in play
     const cap = clamp01((t - 1.55) / .3) * (1 - clamp01((t - 2.15) / .3));
     x.font = `600 ${Math.round(16 * dpr)}px Inter, system-ui, sans-serif`; x.fillStyle = RED;
-    if (cap > 0) { x.globalAlpha = cap; const capY = base0 + fs0 * .55; x.fillText('nav ← naveen', letters[0].x0, capY); x.fillText('god ← godugupalli', letters[7].x0, capY); }
+    if (cap > 0 && false) { x.globalAlpha = cap; const capY = base0 + fs0 * .55; x.fillText('nav ← naveen', letters[0].x0, capY); x.fillText('god ← godugupalli', letters[7].x0, capY); }
     x.globalAlpha = 1;
   }
   // ---- the ribbon: one red tape behind the word, soft as cloth, you can push it, grab it, fling it ----
@@ -184,13 +187,13 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
       chars = [...phrase].map(ch => ({ ch, w: x.measureText(ch).width })); pw = chars.reduce((a, c) => a + c.w, 0);
     }
     function onDown(e) {
-      const f = frameOf(), [u, w] = toLocal(e.clientX * dpr, e.clientY * dpr, f);
+      const f = frameOf(), [u, w] = toLocal(...cv.__px(e), f);
       if (u < 0 || u > f.len || Math.abs(w - yAt(u, f)) > f.h * .7) return false;
       grab = { u }; lastX = u; lastT = performance.now(); vel = 0; return true;
     }
     function onMoveR(e) {
       if (!grab) return;
-      const f = frameOf(), [u] = toLocal(e.clientX * dpr, e.clientY * dpr, f), now = performance.now();
+      const f = frameOf(), [u] = toLocal(...cv.__px(e), f), now = performance.now();
       off += u - lastX; vel = (u - lastX) / Math.max(.008, (now - lastT) / 1000); lastX = u; lastT = now;
     }
     function onUp() { grab = null; }

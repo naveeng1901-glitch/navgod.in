@@ -48,14 +48,13 @@ const NS = 'http://www.w3.org/2000/svg';
 const svg = $('#map svg');
 const el = (tag, attrs, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
 const angle = k => k * Math.PI * 2 / N_ROOMS;
-el('circle', { cx: 0, cy: 0, r: 64, class: 'ring' });
+// (2026-11-30, his pick) a floor plan: the round Rotunda and each room drawn as its real long shape, yours filled red
+el('circle', { cx: 0, cy: 0, r: 30, class: 'fp-rot' });
 rooms.forEach(r => {
-  const a = angle(r.k), sx = Math.sin(a), sy = Math.cos(a), px = -sy, py = sx;
-  const p = (d, w = 0) => `${sx * d + px * w},${sy * d + py * w}`;
-  el('path', { d: `M${p(17)} L${p(80)}`, class: 'vein', 'data-room': r.id });   // straight hairlines, not veins
-  const g = el('g', { class: 'node', 'data-room': r.id, transform: `translate(${sx * 90},${sy * 90})`, tabindex: 0, role: 'button', 'aria-label': r.title });
-  el('circle', { r: 11 }, g);
-  const t = el('text', { 'text-anchor': 'middle', dy: 3.5 }, g); t.textContent = r.id === 'backroom' ? 'BR' : r.num;
+  const a = angle(r.k), sx = Math.sin(a), sy = Math.cos(a);
+  const g = el('g', { class: 'node', 'data-room': r.id, tabindex: 0, role: 'button', 'aria-label': r.title });
+  el('rect', { x: -15, y: 34, width: 30, height: 72, class: 'fp-room', 'data-room': r.id, transform: `rotate(${-a * 180 / Math.PI})` }, g);
+  const t = el('text', { 'text-anchor': 'middle', x: sx * 72, y: sy * 72, dy: 5, class: 'fp-n' }, g); t.textContent = r.id === 'backroom' ? 'BR' : r.num;
   const go = () => (r.id === 'backroom' ? museum.goBackroom() : museum.goHall(r.id));
   g.addEventListener('click', go);
   g.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
@@ -63,13 +62,13 @@ rooms.forEach(r => {
   g.addEventListener('pointerleave', () => { cursor.set(false); cursor.label(''); });
 });
 const heartNode = el('g', { class: 'node heart', 'data-room': 'centerpiece', tabindex: 0, role: 'button', 'aria-label': 'CenterPiece' });
-el('circle', { r: 15 }, heartNode);
-const ht = el('text', { 'text-anchor': 'middle', dy: 3.5 }, heartNode); ht.textContent = '♥';
+el('circle', { r: 9, class: 'fp-heart' }, heartNode);
 heartNode.addEventListener('click', () => museum.enterHeart());
 heartNode.addEventListener('pointerenter', () => { cursor.set(true); cursor.label('CenterPiece · the heart'); });
 heartNode.addEventListener('pointerleave', () => { cursor.set(false); cursor.label(''); });
 const you = el('circle', { r: 3.2, class: 'you' });
 
+addEventListener('resize', () => ui.dockLayout?.());
 /* ---------- UI hooks the museum calls ---------- */
 const ui = {
   sound,
@@ -84,13 +83,44 @@ const ui = {
     if (t) ui._gt = setTimeout(() => g.classList.remove('on'), t);
   },
   // the walking hint: once after you enter, gone at your first step; back (twice at most) if you stand still for 10 s
-  walkHint() { return DEVICE.mobile ? 'Tap Next to walk. Pinch to look closer.' : 'Scroll to walk. The art won\u2019t come to you.'; },
-  idleHint() { return DEVICE.mobile ? 'Still here? Tap Next when you\u2019re ready.' : 'Still here? Scroll when you\u2019re ready.'; },
+  walkHint() { return DEVICE.mobile ? 'Tap Next to walk on. Pinch any work to look closer.' : 'Scroll to walk through the museum.'; },
+  idleHint() { return DEVICE.mobile ? 'Take your time. Tap Next whenever you\u2019re ready.' : 'Take your time. Scroll on whenever you\u2019re ready.'; },
   // each instruction says itself once per visit, at the moment it helps
   once(key, msg, delay = 700) { const s = ui._said || (ui._said = new Set()); if (s.has(key)) return; s.add(key); setTimeout(() => ui.guide(msg), delay); },
   story(msg) {   // the transformation story: Bodoni italic, a softer voice (null ends it)
     const g = $('#guide'); if (!g) return; if (!msg) { g.classList.remove('on'); setTimeout(() => g.classList.remove('story'), 400); return; }
     g.classList.add('story'); ui.guide(msg, 0); },
+  // (2026-11-30) each HUD element reads the picture behind it and switches to light ink over dark backgrounds.
+  // Called right after each frame is drawn; the pixels come back asynchronously (WebGL2 pixel buffer + fence), so the GPU never stalls.
+  hudSample(r) {
+    const now = performance.now(), S = ui._hs || (ui._hs = { t: 0, fence: null, gl: r.getContext(), list: [] });
+    const gl = S.gl; if (!gl || !gl.fenceSync) return;
+    if (S.fence) {
+      if (gl.clientWaitSync(S.fence, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+      gl.deleteSync(S.fence); S.fence = null;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, S.data); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      S.list.forEach((e, i) => { let L = 0; for (let k = i * 1024; k < i * 1024 + 1024; k += 4) L += .2126 * S.data[k] + .7152 * S.data[k + 1] + .0722 * S.data[k + 2];
+        L /= 256 * 255; const inv = e.classList.contains('hud-inv'); if (!inv && L < .36) e.classList.add('hud-inv'); else if (inv && L > .5) e.classList.remove('hud-inv'); });
+    }
+    if (now - S.t < 140) return; S.t = now;
+    const cv = r.domElement, kx = cv.width / innerWidth, ky = cv.height / innerHeight;
+    S.list = ['#about-btn', '#compass .cp-label', '#dock-contact', '#map', '#turn-left', '#turn-right', '#work-sign', '#exhibit', '#guide'].map(q => document.querySelector(q))
+      .filter(e => e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none');
+    if (!S.buf) { S.buf = gl.createBuffer(); S.data = new Uint8Array(9 * 1024); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, 9 * 1024, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); }
+    r.setRenderTarget(null); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf);   // (the MSAA resolve leaves another buffer bound for reading)
+    S.list.forEach((e, i) => { const b = e.getBoundingClientRect();
+      const x = Math.max(0, Math.min(cv.width - 16, Math.round((b.left + b.width / 2) * kx) - 8)), y = Math.max(0, Math.min(cv.height - 16, Math.round(cv.height - (b.top + b.height / 2) * ky) - 8));
+      gl.readPixels(x, y, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, i * 1024); });
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    S.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+  },
+  dockLayout() {   // (2026-11-30, his call) phones: case study and Contact side by side, the pair centred by the buttons' own widths
+    if (DEVICE.kind !== 'phone') return; const ex = $('#exhibit'), v = $('#ex-view'), c = $('#dock-contact'); if (!ex || !v || !c) return;
+    if (!(body.dataset.state === 'exhibit' && ex.classList.contains('on'))) { c.style.removeProperty('left'); c.style.removeProperty('transform'); return; }
+    const ev = ex.getBoundingClientRect(), vv = v.getBoundingClientRect(), wC = vv.width, wK = c.getBoundingClientRect().width, gap = 10, x0 = (innerWidth - (wC + gap + wK)) / 2;
+    ex.style.setProperty('left', (x0 - (vv.left - ev.left)) + 'px', 'important'); ex.style.setProperty('right', 'auto', 'important');
+    c.style.setProperty('left', (x0 + wC + gap) + 'px', 'important'); c.style.setProperty('transform', 'none', 'important');
+  },
   tapWord() { return DEVICE.mobile ? 'tap' : 'click'; },
   entered() { if (ui._hinted) return; ui._hinted = true; ui._waiting = true; setTimeout(() => { if (ui._waiting) ui.guide(ui.walkHint(), 0); }, 1200); },
   walked() { ui._waiting = false; clearTimeout(ui._idle); if ($('#guide')?.textContent === ui.walkHint()) ui.guide(null); },
@@ -104,7 +134,7 @@ const ui = {
     L.classList.toggle('none', !prev); L.querySelector('.nl').textContent = prev ? 'Back' : ''; L.setAttribute('aria-label', prev ? 'Back to ' + name(prev) : 'Back');
     let nn = atEnd ? (museum.heartOpen ? 'Go in' : '') : name(next);
     if (!atEnd && next && next.kind === 'exhibit' && next.work === museum.exhibitObj?.userData?.id) nn = '';   // (another view of the same work: just Next)
-    R.classList.toggle('none', !next && !atEnd); R.querySelector('.nl').textContent = nn ? (atEnd ? nn : 'Next: ' + nn) : 'Next'; R.setAttribute('aria-label', nn ? (atEnd ? 'Go into CenterPiece' : 'Next: ' + nn) : 'Next');
+    R.classList.toggle('none', !next && !atEnd); R.querySelector('.nl').textContent = atEnd && nn ? nn : 'Next';   // (2026-11-30, his call: just Next) R.setAttribute('aria-label', nn ? (atEnd ? 'Go into CenterPiece' : 'Next: ' + nn) : 'Next');
   },
   progress(p) {
     window.__loadP = Math.max(window.__loadP || 0, p);
@@ -125,8 +155,8 @@ const ui = {
     svg.querySelectorAll('[data-room]').forEach(n => n.classList.toggle('here', n.dataset.room === place));
     $('#back').textContent = state === 'exhibit' ? '← Step back' : '← The Rotunda';
     if (state === 'rotunda') ui.onRotunda && ui.onRotunda();
-    if (state === 'backroom') { ui.once('desk', DEVICE.mobile ? 'Pick up anything on the desk. Nothing here breaks.' : 'Drag anything on the desk. Nothing here breaks.', 900);
-      if (museum.desk?.items?.some(it => !it.solid)) ui.once('ghosts', 'Faded things wake up once you\u2019ve visited their hall.', 6500); }
+    if (state === 'backroom') { ui.once('desk', 'Everything on this desk is real. Pick it up and turn it around.', 900);
+      if (museum.desk?.items?.some(it => !it.solid)) ui.once('ghosts', 'The faded pieces come alive once you\u2019ve seen their hall.', 6500); }
   },
   hover(text, on) { cursor.set(on); cursor.label(DEVICE.mobile ? '' : (text || '')); },   // (touch screens: no floating label under a finger)
   // the card for whatever you are facing in the rotunda
@@ -155,7 +185,7 @@ const ui = {
   grab(on) { body.classList.toggle('grabbing', on); },
   records(on) {   // Hall 05: at the turntable, choose which record plays
     const el = $('#ex-records'); if (!el) return; el.hidden = !on; body.classList.toggle('records', !!on);
-    if (on) ui.once('records', 'Pick a record. Volume up is allowed.');
+    if (on) ui.once('records', 'Pick a record to hear it. Each one has its own song.');
     if (on) { const rp = museum.recordPlayer, row = el.querySelector('.rec-row');
       if (rp && !row.children.length) rp.records.forEach((r, k) => { const b = document.createElement('button'); b.type = 'button'; b.title = `${r.title} · ${r.artist}`; b.setAttribute('aria-label', `Play ${r.title} by ${r.artist}`);
         b.innerHTML = `<img src="assets/wall/albums/sleeve_${r.file}.jpg" alt="">`; b.addEventListener('click', () => rp.play(k)); hoverable(b); row.append(b); });
@@ -165,9 +195,9 @@ const ui = {
   pages(st) {   // at a book in Hall 04: turn by hand (the scroll walks on to the next design)
     const el = $('#ex-pages'); if (!el) return;
     if (st) { const T = ui.tapWord(), T1 = T[0].toUpperCase() + T.slice(1);
-      if (st.mode === 'covers') ui.once('covers', `${T1} to flip to the other cover.`);
-      else if (st.mode === 'fold') ui.once('fold', `${T1} to unfold it, just like the box does.`);
-      else ui.once('book', `Go on, ${T} the page. It won\u2019t tear.`); }
+      if (st.mode === 'covers') ui.once('covers', `${T1} the cover to see its other side.`);
+      else if (st.mode === 'fold') ui.once('fold', `${T1} to unfold it, the way the real piece opens.`);
+      else ui.once('book', `${T1} a page to turn it.`); }
     el.hidden = !st || st.mode === 'covers'; if (el.hidden) return;
     $('#pg-label').textContent = st.mode === 'fold' ? `unfold · ${st.k + 1} / ${st.K + 1}` : `page ${st.k + 1} / ${st.K + 1}`;
     $('#pg-prev').disabled = st.k <= 0; $('#pg-next').textContent = st.k >= st.K ? 'case study →' : (st.mode === 'fold' ? 'open ›' : 'turn ›');
@@ -175,10 +205,11 @@ const ui = {
   exhibit(id) {
     const panel = $('#exhibit');
     const ws = $('#work-sign');   // the work's name at the top
-    if (!id) { panel.classList.remove('on'); $('#big-count').classList.remove('on'); ws?.classList.remove('on'); return; }
+    if (!id) { panel.classList.remove('on'); $('#big-count').classList.remove('on'); ws?.classList.remove('on'); ui.dockLayout(); return; }
+    setTimeout(() => ui.dockLayout(), 0); setTimeout(() => ui.dockLayout(), 400);
     const w = WORKS[id];
-    if (!w.book) ui.once('case', `Curious how it was made? ${ui.tapWord()[0].toUpperCase() + ui.tapWord().slice(1)} Case study.`, 1800);
-    if (ws) { const t = w.title.split(':')[0]; if (ws.textContent !== t) { ws.classList.remove('on'); clearTimeout(ui._ws); ui._ws = setTimeout(() => { ws.textContent = t; ws.classList.add('on'); }, ws.textContent ? 250 : 0); } else ws.classList.add('on'); }
+    if (!w.book) ui.once('case', 'The full story, from first sketch to final piece, is in the case study.', 1800);
+    if (ws) { const t = w.title.split(':')[0]; if (ws.textContent !== t) { ws.classList.remove('on'); clearTimeout(ui._ws); ui._ws = setTimeout(() => { ws.textContent = t; ws.dataset.hall = hallOf(id) ? 'Hall ' + hallOf(id).num : ''; ws.classList.add('on'); }, ws.textContent ? 250 : 0); } else ws.classList.add('on'); }
     $('#ex-cat').textContent = w.cat; $('#ex-title').textContent = w.title; $('#ex-desc').textContent = w.desc;
     panel.style.setProperty('--c', w.color);
     $('#ex-hex').textContent = w.color.toUpperCase();

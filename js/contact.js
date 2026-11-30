@@ -135,7 +135,7 @@ export function createContact({ museum, body = document.body } = {}) {
   const ATLAS = new Image(); ATLAS.decoding = 'async'; ATLAS.src = 'assets/about/butterflies.webp'; const ACELL = 160;
   const aboutBtn = document.createElement('button');
   aboutBtn.id = 'about-btn'; aboutBtn.type = 'button'; aboutBtn.setAttribute('aria-label', 'About Naveen');
-  aboutBtn.innerHTML = '<span>about me</span>';
+  aboutBtn.innerHTML = '<span>About me</span>';
   body.appendChild(aboutBtn);
   // one wing sprite: both wings from the texture, opened by 'open' (1 flat .. ~0 shut), on a cell of size px centred at (cx, cy)
   function wingPair(c, cx, cy, px, open, under) {

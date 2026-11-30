@@ -810,3 +810,76 @@ html[data-device=phone] #contact-sheet:not([hidden]){display:block;position:fixe
 
 /* 2026-11-29: a quick double tap on Next (or any control) must never zoom the page on a phone */
 html{touch-action:manipulation}button,a,[role=button],#dock,#dock *,#turn-left,#turn-right{touch-action:manipulation}
+
+
+/* ===== HUD v3 (2026-11-30, his picks): no logo for now (his new one comes later, the corner stays empty);
+   About me · case study · Contact on one line along the bottom; black disc Back/Next; floor-plan map; bold labels.
+   Every element switches to light ink over a dark background (.hud-inv, set by ui.hudSample) ===== */
+:root{--row:calc(clamp(14px,2.2vh,26px) + 70px);--h-ink:#141110;--h-btn:#141110;--h-btn-ink:#f4f1ec;--h-halo:0 0 2px rgba(236,232,226,.95),0 0 14px rgba(236,232,226,.8)}
+.hud-inv{--h-ink:#f4f1ec;--h-btn:#f4f1ec;--h-btn-ink:#141110;--h-halo:0 0 2px rgba(10,8,6,.9),0 0 14px rgba(10,8,6,.7)}
+#logo{visibility:hidden!important;pointer-events:none!important}
+#hud-credit{display:none!important}
+/* About me, bottom left */
+#about-btn{left:clamp(16px,2.4vw,36px)!important;top:auto!important;bottom:var(--row)!important;transform:translateY(50%)!important;padding:6px 0!important;border:0!important;
+  font:800 clamp(20px,1.7vw,26px)/1 var(--sans)!important;letter-spacing:-.01em!important;text-transform:none!important;color:var(--h-ink)!important;text-shadow:var(--h-halo);transition:color .2s,transform .3s var(--spring),opacity 1.2s ease .6s!important}
+#about-btn span{color:inherit!important}
+#about-btn:hover{transform:translateY(50%) scale(1.04)!important}#about-btn:hover span{color:var(--red-hot)!important}
+/* Contact, bottom right: the compass with its word beside it */
+#compass{left:auto!important;right:calc(clamp(16px,2.4vw,36px) + 44px)!important;bottom:calc(var(--row) - 26px)!important}
+#compass:not(.open) .cp-label{right:calc(100% + 14px)!important;left:auto!important;bottom:50%!important;transform:translateY(50%)!important}
+#compass .cp-label b{font:700 clamp(15px,1.15vw,18px)/1 var(--sans);letter-spacing:0;text-transform:none;color:var(--h-ink);text-shadow:var(--h-halo);transition:color .2s}
+#compass .cp-label{letter-spacing:0!important;text-transform:none!important}
+.snd.hud-snd{bottom:auto!important;top:calc(clamp(14px,2vw,26px) + clamp(96px,8vw,128px) + 34px)!important;right:clamp(16px,2.4vw,36px)!important;left:auto!important}
+/* case study: the black pill, centred on the same line */
+#exhibit{bottom:calc(var(--row) - 21px)!important;border-top:0!important;padding-top:0!important}
+#exhibit #ex-view{height:42px;padding:0 1.7em!important;border:0!important;background:var(--h-btn)!important;color:var(--h-btn-ink)!important;font:600 14px/42px var(--sans)!important;
+  box-shadow:0 2px 0 rgba(0,0,0,.55),0 6px 16px rgba(20,12,8,.25)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;transition:background .2s,color .2s,transform .15s,box-shadow .15s!important}
+#exhibit #ex-view:hover{transform:translateY(-1px)!important}
+#exhibit #ex-view:active{transform:translateY(2px)!important;box-shadow:0 0 0 rgba(0,0,0,.55),0 2px 4px rgba(20,12,8,.25)!important}
+#exhibit .ex-nav,#exhibit .ex-nav *{color:var(--h-ink)!important}
+/* Back / Next: raised black discs, bold word centred underneath */
+body.in-museum .turn{width:50px!important;height:50px!important;background:var(--h-btn)!important;border-radius:50%!important;color:var(--h-btn-ink)!important;
+  box-shadow:0 2px 0 rgba(0,0,0,.55),0 6px 16px rgba(20,12,8,.25)!important;transition:background .2s,color .2s,box-shadow .15s,opacity .3s!important}
+.turn .ink{filter:none!important}.turn .ring{stroke:none!important}
+.turn .chev{stroke:currentColor!important;stroke-width:2.2!important}
+.turn:hover .chev{stroke:var(--red-hot)!important}
+body.in-museum .turn:active{transform:translateY(calc(-50% + 2px))!important;box-shadow:0 0 0 rgba(0,0,0,.55),0 2px 4px rgba(20,12,8,.25)!important}
+.turn .nl{top:calc(100% + 9px)!important;font:700 clamp(13px,1vw,15px)/1.2 var(--sans)!important;color:var(--h-ink)!important;text-shadow:var(--h-halo)!important;transition:color .2s}
+/* the work's name: smaller, bold, its hall underneath */
+#work-sign{font:800 clamp(20px,1.65vw,28px)/1.1 var(--sans)!important;letter-spacing:-.01em;color:var(--h-ink)!important;text-shadow:var(--h-halo)!important;text-align:center;overflow:visible!important;transition:opacity .45s ease,transform .45s ease,color .2s!important}
+#work-sign::after{content:attr(data-hall);display:block;margin-top:5px;font:600 clamp(12px,.9vw,14px)/1 var(--sans);letter-spacing:0}
+#guide{color:var(--h-ink)!important;text-shadow:var(--h-halo)!important;transition:opacity .35s ease,transform .35s ease,color .2s!important}
+/* the floor-plan map, a little smaller */
+#map{width:clamp(96px,8vw,128px)!important}
+#map .fp-rot{fill:none;stroke:var(--h-ink);stroke-width:2.6;transition:stroke .2s}
+#map .fp-room{fill:rgba(236,232,226,.35);stroke:var(--h-ink);stroke-width:2.6;transition:fill .25s,stroke .2s}
+#map .hud-inv .fp-room,#map.hud-inv .fp-room{fill:rgba(20,17,16,.3)}
+#map .node:hover .fp-room,#map .node:focus-visible .fp-room{fill:rgba(200,38,27,.25)}
+#map .node.here .fp-room,#map .fp-room.here{fill:var(--red)!important;stroke:var(--red)!important}
+#map .node .fp-n{fill:var(--h-ink);font:700 15px var(--sans);pointer-events:none;transition:fill .2s}
+#map .node.here .fp-n{fill:#fff}
+#map .fp-heart{fill:var(--red);stroke:none;animation:none}
+#map .heart circle{fill:var(--red)!important;stroke:none!important}
+#map .you{fill:var(--red)!important}
+#map .map-cap{font:700 12px/1 var(--sans)!important;letter-spacing:0!important;text-transform:none!important;color:var(--h-ink)!important;text-shadow:var(--h-halo)}
+@media (prefers-reduced-motion:reduce){#about-btn,.turn,#exhibit #ex-view{transition:none!important}}
+/* phones: the bottom bar stays (his layout 3); About me sits top left where the logo was, the map stays top right */
+html[data-device=phone] #about-btn{top:calc(env(safe-area-inset-top,0px) + 14px)!important;bottom:auto!important;transform:none!important;font-size:18px!important}
+html[data-device=phone] #about-btn:hover{transform:none!important}
+html[data-device=phone] #map{width:88px!important}
+html[data-device=phone] body.in-museum .turn{width:46px!important;height:46px!important}
+html[data-device=phone] body.in-museum .turn:active{transform:translateY(2px)!important}
+html[data-device=phone] #exhibit{bottom:calc(env(safe-area-inset-bottom,0px) + 22px)!important}
+html[data-device=phone] #exhibit #ex-view{height:40px;line-height:40px!important}
+html[data-device=phone] #work-sign{font-size:20px!important}
+#guide,body[data-state="exhibit"] #guide{bottom:calc(var(--row) + 36px)!important}
+html[data-device=phone] #guide,html[data-device=phone] body[data-state="exhibit"] #guide{bottom:calc(env(safe-area-inset-bottom,0px) + 88px)!important}
+#compass .cp-label b{text-transform:capitalize}
+
+/* phones (2026-11-30): no light bar behind the bottom buttons; Contact is the case study's twin, both switch ink with the scene behind */
+html[data-device=phone] body.in-museum #dock{background:none!important;box-shadow:none!important}
+html[data-device=phone] body.in-museum #dock-contact{background:var(--h-btn)!important;color:var(--h-btn-ink)!important;box-shadow:0 2px 0 rgba(0,0,0,.55),0 6px 16px rgba(20,12,8,.25)!important;transition:background .2s,color .2s,transform .15s}
+html[data-device=phone] body.in-museum #dock-contact:active{transform:translateY(2px)}
+html[data-device=phone] body.in-museum[data-state="exhibit"] #dock-contact{transition:background .2s,color .2s,transform .15s,left .25s}
+html[data-device=phone] .turn .nl{display:none!important}
+#map .map-cap{font:700 clamp(13px,1vw,15px)/1.2 var(--sans)!important;margin-top:6px;display:block}   /* same as Back / Next (his call) */

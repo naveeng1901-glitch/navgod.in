@@ -200,12 +200,13 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
   let guideFired = false, t = 0, leaving = 0, leaveT = 0, landedAt = 0, nextWander = 0, nextFollow = 0, nextCourt = 4, waves = [], ripples = [];
   let st0 = 0, off = 0;   // the story clock, and how long the replay first takes to bring everyone back to the full name
   const M = { x: W / 2, y: H / 2, px: W / 2, py: H / 2, has: false, movedAt: -9 };
-  const onMove = e => { M.x = e.clientX * dpr; M.y = e.clientY * dpr; M.has = true; M.movedAt = t; };
+  const P = e => canvas.__px ? canvas.__px(e) : [e.clientX * dpr, e.clientY * dpr];   // (the name canvas may sit centred, not stretched)
+  const onMove = e => { [M.x, M.y] = P(e); M.has = true; M.movedAt = t; };
   let down = null, gathering = false, pendingTap = null, lastTap = null, soundT = 0;
   const inWord = (px, py) => px > bx && px < bx + bw && py > by && py < by + bh;
   const onDown = e => {
     if (leaving || (e.target && e.target.closest && e.target.closest('button,a,input'))) return;
-    down = { x: e.clientX * dpr, y: e.clientY * dpr, t };
+    { const [px, py] = P(e); down = { x: px, y: py, t }; }
   };
   const onUp = () => {
     if (!down) return; const d = down; down = null;
@@ -499,14 +500,14 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
     if (storyOn) {
       nx2.setTransform(1, 0, 0, 1, 0, 0); nx2.clearRect(0, 0, nl.width, nl.height); nx2.globalCompositeOperation = 'source-over';
       for (const f of flies) if (inName(f)) { const s = shown * f.s * f.k; nx2.setTransform(Math.cos(f.ang), Math.sin(f.ang), -Math.sin(f.ang), Math.cos(f.ang), f.x - nbx, f.y - nby); nx2.drawImage(atlas, frame(f) * spx, f.sp * spx, spx, spx, -s / 2, -s / 2, s, s); }
-      nx2.setTransform(1, 0, 0, 1, 0, 0); nx2.globalCompositeOperation = 'destination-in'; nx2.drawImage(nmask, 0, 0); nx2.globalCompositeOperation = 'source-over';
+      nx2.setTransform(1, 0, 0, 1, 0, 0);   // (2026-11-30, his call) whole butterflies: no longer trimmed to the letter shapes
       ctx.globalAlpha = alpha; ctx.drawImage(nl, nbx, nby);
     }
     // the word: the butterflies sitting in it, trimmed to the letter shapes
     const sitting = f => f.sat && !f.wand && !f.free && !leaving;
     wx.setTransform(1, 0, 0, 1, 0, 0); wx.clearRect(0, 0, bw, bh); wx.globalCompositeOperation = 'source-over';
     for (const f of homed) if (sitting(f)) { const s = shown * f.s * f.k; wx.setTransform(Math.cos(f.ang), Math.sin(f.ang), -Math.sin(f.ang), Math.cos(f.ang), f.x - bx, f.y - by); wx.drawImage(atlas, frame(f) * spx, f.sp * spx, spx, spx, -s / 2, -s / 2, s, s); }
-    wx.setTransform(1, 0, 0, 1, 0, 0); wx.globalCompositeOperation = 'destination-in'; wx.drawImage(mask, 0, 0); wx.globalCompositeOperation = 'source-over';
+    wx.setTransform(1, 0, 0, 1, 0, 0);   // (whole butterflies, as above)
     ctx.globalAlpha = alpha; ctx.drawImage(wl, bx, by);
     // the butterflies in the air (and the ones still telling the story)
     for (const f of flies) {

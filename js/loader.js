@@ -66,7 +66,7 @@ export function createLoader({ progress, ready, sound, lineAt } = {}) {
 
     // the end: the plan folds into the centre while the butterfly's circle unrolls into the name's line
     let u = 0; if (doneAt) u = clamp((now - doneAt) / 1500, 0, 1);
-    const fold = easeIO(clamp(u * 1.6, 0, 1)), unroll = easeIO(clamp((u - .15) / .85, 0, 1));
+    const fold = easeIO(clamp(u * 1.6, 0, 1)), unroll = 0;   // (2026-11-30, his call) no red line under the name: the circle just fades with the plan
     view.k = 1 - fold; const planA = 1 - fold;
     const line = (lineAt && lineAt()) || { y: innerHeight * .55, w: innerWidth * .62 }, ly = line.y * dpr, lw2 = line.w * dpr;
 
@@ -123,8 +123,8 @@ export function createLoader({ progress, ready, sound, lineAt } = {}) {
       const lx = W / 2 - lw2 / 2 + lw2 * (th / (Math.PI * 2));
       return [cxp + (lx - cxp) * unroll, cyp + (ly - cyp) * unroll];
     };
-    x.strokeStyle = RED; x.lineWidth = lw * 1.1; x.beginPath();
-    const n = 240; for (let i = 0; i <= n; i++) { const p = P(sweep * i / n); i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); } x.stroke();
+    x.strokeStyle = RED; x.lineWidth = lw * 1.1; x.globalAlpha = planA; x.beginPath();
+    const n = 240; for (let i = 0; i <= n; i++) { const p = P(sweep * i / n); i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); } x.stroke(); x.globalAlpha = 1;
     // the butterfly at the tip of its trail; the cursor makes it flutter aside and a spring brings it back
     const tp = P(sweep), tq = P(sweep + .02), tan = Math.atan2(tq[1] - tp[1], tq[0] - tp[0]);
     const fx = tp[0] + fly.off[0], fy = tp[1] + fly.off[1], dmx = fx - M.x, dmy = fy - M.y, dm = Math.hypot(dmx, dmy);
