@@ -330,8 +330,17 @@ export class Museum {
         return load(url, ct => { if (done) return; done = true; clearTimeout(t); onLoad(ct); }, onProg, e => { if (done) return; done = true; clearTimeout(t); onErr && onErr(e); }); };
     }
     { // first things first: the Rotunda's own light and the heart load alone; every hall picture waits until they are in (they were all racing it)
-      const real = this.loader.load.bind(this.loader), queue = []; this._gate = false;
-      const bmp = window.createImageBitmap ? new THREE.ImageBitmapLoader(new THREE.LoadingManager()).setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }) : null;
+      const real0 = this.loader.load.bind(this.loader), queue = []; this._gate = false;
+      // (2026-12-01) every picture gets a watchdog: on a flaky line a request can stall for ever and the artwork never appears.
+      // No answer in 30 s: ask again at a fresh address (twice at most), then report the error so nothing waits on it.
+      const retrying = (fn, ms = 30000) => (url, onLoad, onProg, onErr) => { let first = null; const go = n => { let fin = false; const u = n ? url + (url.includes('?') ? '&' : '?') + 'r=' + n : url;
+        const fail = e => { if (fin) return; fin = true; clearTimeout(wd); if (n < 2) return go(n + 1); onErr && onErr(e || new Error('timed out')); };
+        const wd = setTimeout(() => fail(null), ms);
+        const ret = fn(u, x => { if (fin) return; fin = true; clearTimeout(wd); if (n && first?.isTexture && x?.isTexture) { first.image = x.image; first.needsUpdate = true; x = first; } onLoad && onLoad(x); }, onProg, fail);
+        if (!n) first = ret; return ret; }; go(0); return first; };   // (a retry's picture goes into the texture the caller already holds)
+      const real = retrying(real0);
+      const bmp0 = window.createImageBitmap ? new THREE.ImageBitmapLoader(new THREE.LoadingManager()).setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }) : null;
+      const bmp = bmp0 ? { load: retrying(bmp0.load.bind(bmp0)) } : null;
       this.loader.load = (url, onLoad, onProg, onErr) => {
         const kp = this.ktx2 && ktxPath(url), useK = kp && KTX.has(kp) && !(!DEVICE.mobile && /runway\/backdrop/.test(url));   // (the 9 m Meghalaya wall: its original picture on laptops, the compressed copy read soft that big)
         const isFirst = hallRank(url) === 0 || /hall01[/]|[/]packaging|trials[/]/.test(url), hold = this._gate && !this.entryReady && !this.allReady && !isFirst && !/bake_(rot|cp)_|centerpiece/.test(url);
@@ -2864,7 +2873,12 @@ export class Museum {
     if ((this.isMobile || this.gpu?.tier === 'low') && ['grass_medium_01', 'fern_02', 'mantel_clock_01', 'Chandelier_02', 'brass_pot_01'].includes(name)) return Promise.resolve(null);   // (2026-11-29) phones skip the finest dressing: ~5.5 MB less to fetch and hold   // (a test switch: the museum without the real furniture and plants, to time them)
     this.prepAdd(); const L = this._propL || (this._propL = new GLTFLoader());
     const after = f => (this.entryReady || this.allReady) ? f() : (this._afterEntry ||= []).push(f);   // (2026-11-29) the furniture waits for Enter: the first rooms get the bandwidth
-    return new Promise(res => after(() => L.load(`assets/models/${name}.glb`, gltf => {
+    // (2026-12-01) a watchdog: on a flaky line one request can stall for ever, and three.js makes every later request for the same file wait on it,
+    // so the piece never appears. No answer in 25 s: ask again at a fresh address (twice at most), then give up cleanly.
+    return new Promise(res => after(() => { const go = n => { let fin = false; const u = `assets/models/${name}.glb` + (n ? `?r=${n}` : '');
+      const retry = e => { if (fin) return; fin = true; clearTimeout(wd); if (n < 2) return go(n + 1); console.warn('[NavGod] prop', name, e || 'timed out'); this.prepTick(); res(null); };
+      const wd = setTimeout(() => retry(null), 25000);
+      L.load(u, gltf => { if (fin) return; fin = true; clearTimeout(wd);
       this.makeCaseEnvNow(); const o = gltf.scene;
       const small = this.isMobile || this.gpu?.tier === 'low', shrunk = new Map();   // (phones + low tier: the model's 1024 maps drawn down to 512 before upload, a quarter of the memory)
       const shrink = t => { if (!small || !t || !t.image || t.image.width <= 512) return; let cv = shrunk.get(t.image);
@@ -2882,7 +2896,7 @@ export class Museum {
       if (opts.scale) o.scale.setScalar(opts.scale);
       o.traverse(c => { if (c.isMesh) for (const m of [].concat(c.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (m[k]) this.idleUpload?.(m[k]); });   // (to the GPU in quiet moments, not on first sight)
       this.prepTick(); res(o);
-    }, undefined, e => { console.warn('[NavGod] prop', name, e); this.prepTick(); res(null); })));
+    }, undefined, retry); }; go(0); }));
   }
   placeProp(parent, o, x, y, z, ry = 0) { if (!o) return null; o.position.set(x, y, z); o.rotation.y = ry; parent.add(o); this.compileOnly([o]); return o; }
   /* the museum's base light fittings (2026-11-29, his pick): slim black ceiling tracks with small spot heads aimed at the work. Fittings only (the
