@@ -11,7 +11,8 @@ import { KTX, KTX_M } from './ktx2-list.js';
    Any picture without a KTX2 copy, or one that fails to load, falls back to the normal picture. ?ktx=0 turns it off (to compare). */
 const KTX_ON = (() => { try { return new URLSearchParams(location.search).get('ktx') !== '0'; } catch (e) { return true; } })();
 const ktxPath = url => { try { const a = new URL(url, location.href); return a.origin === location.origin ? decodeURIComponent(a.pathname.replace(/^\//, '')) : null; } catch (e) { return null; } };
-const ktxUrl = p => (DEVICE.mobile && KTX_M.has(p) ? 'km/' : 'k/') + p + '.ktx2';
+let LIGHT = DEVICE.mobile;   // (2026-11-30) phones, tablets and built-in-graphics laptops: the light copies (set once the GPU is known)
+const ktxUrl = p => (LIGHT && KTX_M.has(p) && (DEVICE.mobile || !/bake_(rot|cp|packaging)_/.test(p)) ? 'km/' : 'k/') + p + '.ktx2';   // (a laptop keeps the copies the page already started fetching early)
 function adoptKTX(t, ct) {   // turn a placeholder texture (already on its materials) into the compressed one, keeping its wrap/repeat/anisotropy
   t.isCompressedTexture = true; t.image = ct.image; t.mipmaps = ct.mipmaps; t.format = ct.format; t.type = ct.type; t.colorSpace = ct.colorSpace;
   t.generateMipmaps = false; t.flipY = false; t.minFilter = ct.mipmaps.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
@@ -221,8 +222,8 @@ const TIERS = {
 };
 // phones and tablets (on top of 'low'): their screens are dense (2-3x), so the resolution is held lower and adapts with the frame rate; smaller shadow maps, less dust
 const MOBILE_Q = {
-  phone:  { prStart: Math.min(devicePixelRatio, 1.5), prMax: Math.min(devicePixelRatio, 2.25), prMin: .75, shadowMap: 512, dust: 120, noShadows: true },   // (2026-11-29: 1.25x/1.75x on a 3x screen still read as blur on his phone; starts at 1.5x, climbs to 2.25x with time to spare; adapt() lowers it if the phone can't hold the frame rate)
-  tablet: { prStart: Math.min(devicePixelRatio, 1.5), prMax: Math.min(devicePixelRatio, 2), prMin: .8, shadowMap: 768, dust: 200, noShadows: true },
+  phone:  { prStart: Math.min(devicePixelRatio, 1.5), prMax: Math.min(devicePixelRatio, 2), prMin: Math.min(devicePixelRatio, 1.1), shadowMap: 512, dust: 120, noShadows: true },   // (2026-11-29: 1.25x/1.75x on a 3x screen still read as blur on his phone; starts at 1.5x, climbs to 2.25x with time to spare; adapt() lowers it if the phone can't hold the frame rate)
+  tablet: { prStart: Math.min(devicePixelRatio, 1.5), prMax: Math.min(devicePixelRatio, 2), prMin: Math.min(devicePixelRatio, 1.1), shadowMap: 768, dust: 200, noShadows: true },
 };
 
 /* =========================================================
@@ -250,7 +251,7 @@ export class Museum {
     THREE.DefaultLoadingManager.onProgress = (url, done, total) => ui.progress && !this.allReady && ui.progress(.25 * done / Math.max(1, total));
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     // (no clipping planes: they made every shader need a second version. Seeing in from above uses the camera's near limit instead.)
-    this.gpu = detectTier(r); this.Q = { ...TIERS[this.gpu.tier], ...(MOBILE_Q[this.gpu.device] || {}) };
+    this.gpu = detectTier(r); this.Q = { ...TIERS[this.gpu.tier], ...(MOBILE_Q[this.gpu.device] || {}) }; LIGHT = DEVICE.mobile || this.gpu.tier === 'low';
     if (/[?&]stats/.test(location.search)) { const el = document.createElement('pre'); el.style.cssText = 'position:fixed;left:6px;top:calc(env(safe-area-inset-top,0px) + 70px);z-index:999;margin:0;padding:6px 8px;font:10px/1.35 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.72);border-radius:6px;pointer-events:none;white-space:pre-wrap;max-width:92vw'; document.body.appendChild(el); this._stats = { el }; this.mark('start'); }
     this.prMax = this.Q.prMax; this.pr = this.Q.prStart;
     r.setPixelRatio(this.pr); r.setSize(innerWidth, innerHeight);
@@ -275,7 +276,7 @@ export class Museum {
     }));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .3, .5, 1.05);   // only real light glows (white walls must not)
     this.composer.addPass(this.bloom);
-    if (this.gpu.tier === 'low') this.bloom.enabled = this.nanPass.enabled = false;   // built-in graphics: skip the glow pass (and its NaN guard, which only protects the glow)
+    if (this.gpu.tier === 'low' || DEVICE.mobile) this.bloom.enabled = this.nanPass.enabled = false;   // (phones/tablets too, 2026-11-30: the glow cost a full-screen pass chain every frame)   // built-in graphics: skip the glow pass (and its NaN guard, which only protects the glow)
     this.composer.addPass(new OutputPass());
     this.focus = new ShaderPass({
       uniforms: { tDiffuse: { value: null }, uAmt: { value: 0 }, uC: { value: new THREE.Vector2(.5, .5) }, uR: { value: .34 }, uAsp: { value: innerWidth / innerHeight } },
@@ -288,7 +289,7 @@ export class Museum {
           for(int i=0;i<16;i++){ float a=float(i)*2.39996; float r=sqrt(float(i)+.5)/4.*k*.012; vec2 o=vec2(cos(a),sin(a))*r; o.x/=uAsp; s+=texture2D(tDiffuse,vUv+o).rgb; tw+=1.; }
           gl_FragColor=vec4(s/tw,1.); }`,
     });
-    this.composer.addPass(this.focus);
+    this.composer.addPass(this.focus); this.noFocus = DEVICE.mobile || this.gpu.tier === 'low'; if (this.noFocus) this.focus.enabled = false;   // (phones/tablets: no soft-focus round the work: on a tall screen it blurred the art itself)
     // no multisampling (built-in graphics, phones): one cheap edge-smoothing pass at the end, or thin lines and wall joints crawl and flicker in the distance
     if (!this.Q.msaa) { this.fxaa = new ShaderPass(FXAAShader); this.composer.addPass(this.fxaa); this.fxaaSize(); }
     this.film = new ShaderPass({
@@ -377,7 +378,7 @@ export class Museum {
         while (queue.length) {
           const want = heading();
           queue.sort((a, b) => ((a.pri === -1 ? -9 : a.pri === want ? -1 : a.pri) - (b.pri === -1 ? -9 : b.pri === want ? -1 : b.pri)));
-          if (queue[0].pri !== -1 && !this.entryReady && !this.allReady) { await new Promise(r => setTimeout(r, 60)); continue; }   // (2026-11-29) the other halls wait until Hall 01's pictures are all in: on a 20 Mbit line it gets the whole bandwidth
+          if (queue[0].pri !== -1 && ((!this.entryReady && !this.allReady) || this._descending)) { await new Promise(r => setTimeout(r, 60)); continue; }   // (2026-11-29) the other halls wait until Hall 01's pictures are all in: on a 20 Mbit line it gets the whole bandwidth
           queue.splice(0, LOCAL ? 4 : 8).forEach(f => f());   // (the local test server handles few connections; Netlify's CDN many)
           await new Promise(r => setTimeout(r, LOCAL ? 180 : 40));
         }
@@ -2167,7 +2168,7 @@ export class Museum {
     });
     g.add(leafIM);
     // ---- mist: three slow drifting layers, hugging the floor and the models' feet ----
-    for (const [y, op, sc] of [[.06, .32, .32], [.28, .16, .45], [.62, .08, .6]]) {
+    for (const [y, op, sc] of (DEVICE.mobile || this.gpu.tier === 'low' ? [[.1, .4, .35]] : [[.06, .32, .32], [.28, .16, .45], [.62, .08, .6]])) {   // (phones, built-in graphics: one layer; three full-hall see-through layers were heavy on a phone's GPU)
       const mist = new THREE.Mesh(new THREE.PlaneGeometry(W - .1, L - .2), new THREE.ShaderMaterial({
         transparent: true, depthWrite: false,
         uniforms: { uTime: T, uOp: { value: op }, uSc: { value: sc }, uY: { value: y } },
@@ -2853,7 +2854,8 @@ export class Museum {
   }
   /* the visitor may come in now: the Rotunda, its light and the way in are ready; the halls keep arriving in walking order */
   markEntry() { if (this.entryReady) return; this.entryReady = true; this.mark('entry'); this.ui.progress && this.ui.progress(1);
-    const q = this._afterEntry?.splice(0) || []; const next = () => { const f = q.shift(); if (!f) return; f(); setTimeout(next, 250); }; setTimeout(next, 400); }   // (what waited for Enter resumes one thing at a time: all at once stuttered the descent)
+    for (const k of ['rot', 'packaging']) for (const m of this.bakedMats?.[k] || []) if (m.userData.loaded) { m.userData.fade = 1; m.color.copy(m.userData.gain).multiplyScalar(m.userData.k ?? 1); }   // (2026-11-30) the Rotunda's and Hall 01's light at full from the first frame: the floor showed dark, then faded in, during the descent
+    const q = this._afterEntry?.splice(0) || []; const next = () => { if (this._descending) return setTimeout(next, 300); const f = q.shift(); if (!f) return; f(); setTimeout(next, 250); }; setTimeout(next, 400); }   // (what waited for Enter resumes one thing at a time: all at once stuttered the descent)
   afterEntry() { return new Promise(res => (this.entryReady || this.allReady) ? res() : (this._afterEntry ||= []).push(res)); }
   checkEntry() {   // (2026-11-29, his call: under 15 s anywhere) Enter lights once the Rotunda and Hall 01 are complete: their light, their pictures, their packages compiled. The later halls finish behind, long before anyone can walk there
     const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded)); };
@@ -2872,7 +2874,7 @@ export class Museum {
   }
   propLoad(name, opts) {
     if (/[?&]props=0/.test(location.search)) return Promise.resolve(null);
-    if (this.isMobile && ['grass_medium_01', 'fern_02', 'mantel_clock_01', 'Chandelier_02', 'brass_pot_01'].includes(name)) return Promise.resolve(null);   // (2026-11-29) phones skip the finest dressing: ~5.5 MB less to fetch and hold   // (a test switch: the museum without the real furniture and plants, to time them)
+    if ((this.isMobile || this.gpu?.tier === 'low') && ['grass_medium_01', 'fern_02', 'mantel_clock_01', 'Chandelier_02', 'brass_pot_01'].includes(name)) return Promise.resolve(null);   // (2026-11-29) phones skip the finest dressing: ~5.5 MB less to fetch and hold   // (a test switch: the museum without the real furniture and plants, to time them)
     this.prepAdd(); const L = this._propL || (this._propL = new GLTFLoader());
     const after = f => (this.entryReady || this.allReady) ? f() : (this._afterEntry ||= []).push(f);   // (2026-11-29) the furniture waits for Enter: the first rooms get the bandwidth
     return new Promise(res => after(() => L.load(`assets/models/${name}.glb`, gltf => {
@@ -3392,7 +3394,7 @@ export class Museum {
     if (preJobs.length) Promise.all(preJobs).then(() => { if (rotLeft <= 0) this.openGate(); if (!THREE.DefaultLoadingManager.itemsLoading) THREE.DefaultLoadingManager.onLoad(); else setTimeout(() => THREE.DefaultLoadingManager.onLoad(), 0); });   // the preloaded Rotunda light is in: carry on (it never went through the loading manager, so its 'all loaded' would not come)
     const startHalls = () => {
       if (this._hallsQueued) return; this._hallsQueued = true;
-      this._bakesP = (async () => { while (later[0]?.first) await later.shift()(); await new Promise(res => (this.entryReady || this.allReady) ? res() : (this._afterEntry ||= []).push(res)); while (later.length) await Promise.all(later.splice(0, 2).map(f => f())); this.prepPart(); })();   // (Hall 01's light first; the other halls' after Enter)   // (no second full warm-up: the bakes add no new shaders, and idleUpload already sends them to the GPU)
+      this._bakesP = (async () => { while (later[0]?.first) await later.shift()(); while (later.length) await Promise.all(later.splice(0, 2).map(f => f())); this.prepPart(); })();   // (Hall 01's light first, then every hall's: all before Enter, the Rotunda looks into every hall)   // (no second full warm-up: the bakes add no new shaders, and idleUpload already sends them to the GPU)
       // the packages in Hall 01's vitrines come first, straight after loading and alongside the hall textures (they must be there before anyone walks in)
       (async () => {
         this.prepAdd(4);
@@ -3404,6 +3406,10 @@ export class Museum {
         { const its = this.desk?.items || []; its.forEach(it => { it.mesh.visible = true; if (it.ghost) it.ghost.visible = true; });   // the desk's things show as ghosts until you've seen their hall: prepare the solid ones too (they froze the room ~1.5 s on arrival)
           await this.compileOnly([this.desk?.group, this.castle].filter(Boolean)); this.desk?.setVisited(this.visited); }
         this.prepTick();   // the Blender hall too
+        { const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded)); }, tw = performance.now();   // (2026-11-30) the Rotunda's and Hall 01's floor shine captured before Enter: without it the floor showed dark in the descent
+          try { await Promise.race([this._bakesP, new Promise(r => setTimeout(r, 20000))]); } catch (e) {}   // (2026-11-30: every hall's light before Enter: through the arches the halls showed their walls and floors arriving)
+          try { await this.captureProbes(); this._probesDone = true; } catch (e) {}
+          try { await this.preWalk('rest'); this._restDone = true; } catch (e) {} }   // (every stop rehearsed behind the loader again: run after Enter it froze the descent for 1-1.6 s)
         this._casesDone = true;   // (the heavy one-off building all done: Enter can light once Hall 01's pictures and light are in)
         { const tc = performance.now(), iv = setInterval(() => { this.checkEntry(); if (!this.entryReady && performance.now() - tc > 25000) { console.warn('[NavGod] entry forced', JSON.stringify(this._entryWhy)); this.markEntry(); } if (this.entryReady || this.allReady) clearInterval(iv); }, 250); }   // (a safety net: never held for ever)
         await this._entryP;   // (the way in first)
@@ -3411,8 +3417,8 @@ export class Museum {
         const cpGo = !this.entered && !this.entryReady && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading, cpP = cpGo ? (this._cpLoading = true, Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
         await this._bakesP; this.mark('bakes');
         if (this.entryReady && !this.allReady) { this.queueAllTextures(); const tq = performance.now(); while ((this._upQ?.length || 0) > 0 && performance.now() - tq < 12000) await new Promise(r => setTimeout(r, 150)); }   // (after Enter: every picture up through the gentle queue first, so the floors' shine capture takes milliseconds, not a 1.4 s freeze)
-        await this.captureProbes();   // the floors' shine: each room seen once, with its own light in
-        await this.preWalk('rest');   // then a quiet rehearsal of the rest of the walk (after the visitor is in: one still moment at a time)
+        if (!this._probesDone) await this.captureProbes();   // the floors' shine: each room seen once, with its own light in
+        if (!this._restDone) await this.preWalk('rest');   // then a quiet rehearsal of the rest of the walk (after the visitor is in: one still moment at a time)
         // CenterPiece (its page parse blocks ~0.6 s) loads now too, behind the loading screen (laptops; phones load it on the flight in)
         this._upFast = true;
         if (cpP) { await cpP; await new Promise(res => setTimeout(res, 300)); this.ui.centerpiece.sleep?.(this.state !== 'centerpiece'); this.mark('centerpiece'); }
@@ -3973,6 +3979,7 @@ export class Museum {
 
   /* intro: from the bleeding logo, look down on the veins, then dive in */
   async introFromMap(ringPx) {
+    this._descending = true;   // (2026-11-30) the held-back loading waits until you have landed: it froze the descent
     // the intro's eye lands exactly on the red room's eye (seen from above); hold so the floor names read; then spiral down
     this.setPlace('map', null, 'NavGod', '');
     this.ceilings.forEach(c => (c.visible = false)); if (this.lightShaft) this.lightShaft.visible = false;
@@ -3983,6 +3990,7 @@ export class Museum {
     const a = this.ring.a = angleOf(1); this.ring.h = this.ring.hT = 0; this.ring.snap = a;
     if (this.roomEye) this.roomEye.nextBlink = TIME.value + 9;   // no blink during the handover
     this.setCam(new THREE.Vector3(0, h0, .001), new THREE.Vector3(0, 0, 0), true);
+    this._nearCut = h0 > WALL_H ? Math.max(.1, h0 - 7.7 - .1) : 0;   // (the ceiling cut from the first frame of the hold)
     await new Promise(r => setTimeout(r, ringPx ? 3800 : 900));
     const end = this.ringPose(a, 0);
     await this.travel(6800, s => {
@@ -3991,10 +3999,12 @@ export class Museum {
       const pos = dir(ang).multiplyScalar(rr).setY(lerp(h0, end.pos.y, e));
       const look = new THREE.Vector3(0, 0, 0).lerp(end.look, smooth(e));
       if (pos.y < WALL_H - .3) { this.ceilings.forEach(c => (c.visible = true)); this.nearCut = false; if (this.lightShaft) this.lightShaft.visible = true; }
+      this._nearCut = pos.y > WALL_H - .3 ? Math.max(.1, (pos.y - 7.7) * Math.abs(look.clone().sub(pos).normalize().y) - .1) : 0;   // (2026-11-30) the ceiling cut done by the camera's near plane: every device, no second shader set (phones saw the white ceiling ring)
       this.fog.density = lerp(.006, this.baseFog, e);
       this.setCam(pos, look);
     });
-    this.ceilings.forEach(c => (c.visible = true)); if (this.lightShaft) this.lightShaft.visible = true; this.nearCut = false;
+    this.ceilings.forEach(c => (c.visible = true)); if (this.lightShaft) this.lightShaft.visible = true; this.nearCut = false; this._nearCut = 0;
+    this._descending = false;
     this.enterRotunda();
   }
   enterRotunda() { this.entered = true;
@@ -4528,7 +4538,7 @@ export class Museum {
     const seen = new Set(); this.scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const t of [...Object.values(m), ...Object.values(m.uniforms || {}).map(u => u && u.value)])
       if (t && t.isTexture && !t.isRenderTargetTexture && !seen.has(t)) { seen.add(t); this.idleUpload?.(t); } });
   }
-  async captureProbes() {   // behind the loading screen, once every room's light is in
+  async captureProbes(only) {   // behind the loading screen, once every room's light is in (only: just these rooms, before Enter)
     if (!this._probes) return;
     for (const m of Object.values(this.bakedMats || {}).flat()) if (m.userData.loaded) { m.userData.fade = 1; m.color.copy(m.userData.gain).multiplyScalar(m.userData.k ?? 1); }   // (no waiting for the fade-in)
     if (!this.entered) this.zonesShowAll(4000);
@@ -4542,20 +4552,20 @@ export class Museum {
     { const rt0 = Object.values(this._probes)[0]?.rt, prev = this.renderer.getRenderTarget(), t0 = performance.now(); let job = null;   // (2026-11-29) the snapshot's own shader variants (no tone mapping inside a target), compiled all at once in parallel first, not one by one mid-capture
       try { if (rt0 && this.renderer.compileAsync) { this.renderer.setRenderTarget(rt0); job = this.renderer.compileAsync(this.scene, this.camera); } } catch (e) {} finally { this.renderer.setRenderTarget(prev); }
       if (job) await Promise.race([job.catch(() => {}), new Promise(r => setTimeout(r, 6000))]); this._probeCompileMs = Math.round(performance.now() - t0); }
-    for (const [room, p] of Object.entries(this._probes)) {
+    for (const [room, p] of Object.entries(this._probes)) { if (only && !only.includes(room)) continue;
       solo(room);
       const cc = new THREE.CubeCamera(.1, 80, p.rt); cc.position.copy(p.probeL).applyMatrix4(p.M); this.scene.add(cc);
       const tq = performance.now(), q0 = this.renderer.info.programs.length + "/" + this.renderer.info.memory.textures; try { cc.update(this.renderer, this.scene); } catch (e) { console.warn('[NavGod] probe', room, e); } (this._probeT ||= []).push([room, Math.round(performance.now() - tq), q0, this.renderer.info.programs.length + "/" + this.renderer.info.memory.textures]);
       this.scene.remove(cc); solo(null); await new Promise(r => setTimeout(r, 0));   // (every room back before the pause: after Enter a frame could show the others hidden)
     }
     solo(null);
-    this.mark('probes');
+    if (!only) this.mark('probes');
   }
   /* the 3D packages' pictures as KTX2 when there is a copy (phones: the 1024 px one): sharp, and a fraction of the memory of a picture */
   ktxFor = p => {
-    const kp = this.ktx2 && DEVICE.mobile && ktxPath(p);   // (phones and tablets only: there the memory matters; on a laptop the plain pictures load faster)
+    const kp = this.ktx2 && LIGHT && ktxPath(p);   // (phones and tablets only: there the memory matters; on a laptop the plain pictures load faster)
     if (!kp || !KTX.has(kp)) return Promise.resolve(null);
-    return new Promise(res => this.ktx2.load(ktxUrl(kp), ct => { ct.userData.ktx = true; res(ct); }, undefined, () => res(null)));
+    return new Promise(res => this.ktx2.load(ktxUrl(kp), ct => { ct.userData.ktx = true; ct.userData.sharpSrc = p; res(ct); }, undefined, () => res(null)));   // (sharpSrc: at its vitrine the package streams its original pictures in, like the art)
   };
   sharpen(obj) {   // every device (2026-11-29): the work you stand at shows its original picture, pixel-sharp; it goes back to the light copy when you walk on
     if (obj === this._sharpObj) return;
@@ -4569,18 +4579,28 @@ export class Museum {
       .concat(m.uniforms?.uMap?.value ? [[m.uniforms.uMap.value, t => (m.uniforms.uMap.value = t)]] : []);
     for (const r of roots) r.traverse(o => { for (const m of [].concat(o.material || [])) if (m) for (const [t, set] of slots(m)) {
       const src = t.userData?.sharpSrc || t.userData?.fullSrc; if (!src || seen.has(t)) continue; seen.add(t);
-      if (DEVICE.mobile && this._sharpTex.length >= 6) continue;   // (phones: the six pictures nearest the work, each decoded at 1536 px: sharp to read, and the same memory as three at 2048)
+      if (LIGHT && this._sharpTex.length >= 6) continue;   // (phones: the six pictures nearest the work, each decoded at 1536 px: sharp to read, and the same memory as three at 2048)
       const rec = { t, set, nt: null, cancel: false }; this._sharpTex.push(rec);
       let L = this._sharpL || (this._sharpL = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }));
-      if (DEVICE.mobile) { const i0 = t.image || t.mipmaps?.[0] || {}, w0 = i0.width || 0, h0 = i0.height || 0;   // (phones: decoded straight to 1536 px on its long side)
+      if (LIGHT) { const i0 = t.image || t.mipmaps?.[0] || {}, w0 = i0.width || 0, h0 = i0.height || 0;   // (phones: decoded straight to 1536 px on its long side)
         if (w0 && h0) { const k = 1536 / Math.max(w0, h0); L = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', resizeWidth: Math.round(w0 * k), resizeHeight: Math.round(h0 * k), resizeQuality: 'high' }); } }
       const done = img => { if (rec.cancel) { try { img.close?.(); } catch (e) {} return; }
         const nt = new THREE.Texture(img); nt.flipY = false; nt.colorSpace = t.colorSpace; nt.wrapS = t.wrapS; nt.wrapT = t.wrapT; nt.repeat.copy(t.repeat); nt.offset.copy(t.offset);
         nt.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); nt.needsUpdate = true;
-        (window.requestIdleCallback || setTimeout)(() => { if (rec.cancel) return nt.dispose(); try { this.renderer.initTexture(nt); } catch (e) {} rec.nt = nt; set(nt); }, { timeout: 300 }); };   // uploaded in a quiet moment, then swapped in
+        this.sharpUpload(nt, rec, set); };   // (2026-11-30) to the GPU one at a time in quiet moments, then swapped in: all at once was the phones' stutter at every stop
       if (t.userData.sharpSrc) { DEVICE.raw = true; try { L.load(t.userData.sharpSrc, done, undefined, () => {}); } finally { DEVICE.raw = false; } }
       else loadFull(L, t.userData.fullSrc, done, () => {});
     } });
+  }
+  sharpUpload(nt, rec, set) {   // one sharp picture to the GPU per quiet moment; no mip chain (you stand right at it), so the upload is a plain copy
+    nt.generateMipmaps = false; nt.minFilter = THREE.LinearFilter;
+    const q = this._sharpQ || (this._sharpQ = []); q.push([nt, rec, set]); if (this._sharpBusy) return; this._sharpBusy = true;
+    const step = () => { const job = q.shift(); if (!job) { this._sharpBusy = false; return; }
+      const [t, r, st] = job; if (r.cancel) { t.dispose(); return step(); }
+      const go = () => { if (r.cancel) { t.dispose(); return setTimeout(step, 0); } try { this.renderer.initTexture(t); } catch (e) {} r.nt = t; st(t); setTimeout(step, DEVICE.mobile ? 180 : 80); };
+      if (this.journey?.seek != null && this.state !== 'exhibit') return setTimeout(() => { q.unshift(job); step(); }, 200);   // (never while walking: only once you have stopped)
+      (window.requestIdleCallback || setTimeout)(go, { timeout: 400 }); };
+    setTimeout(step, 60);
   }
   sharpenAt() {   // the artwork at the centre of a pinch-zoom: its original picture streamed in, even if it was not among the stop's nearest six
     const rc = this._zrc || (this._zrc = new THREE.Raycaster()); rc.setFromCamera(new THREE.Vector2(0, 0), this.camera);
@@ -4594,7 +4614,7 @@ export class Museum {
       const L = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
       DEVICE.raw = true; try { L.load(src, img => { if (rec.cancel) { try { img.close?.(); } catch (e) {} return; }
         const nt = new THREE.Texture(img); nt.flipY = false; nt.colorSpace = t.colorSpace; nt.wrapS = t.wrapS; nt.wrapT = t.wrapT; nt.repeat.copy(t.repeat); nt.offset.copy(t.offset); nt.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); nt.needsUpdate = true;
-        try { this.renderer.initTexture(nt); } catch (e) {} rec.nt = nt; set(nt); }, undefined, () => {}); } finally { DEVICE.raw = false; } }
+        this.sharpUpload(nt, rec, set); }, undefined, () => {}); } finally { DEVICE.raw = false; } }
   }
   /* ?stats: a small panel with the loading stages and the live numbers (to read off a phone in a screenshot) */
   mark(name) { (this._marks || (this._marks = [])).push([name, performance.now() / 1000]); }
@@ -4644,6 +4664,7 @@ export class Museum {
      ========================================================= */
   loop(now) {
     requestAnimationFrame(this.loop);
+    if (DEVICE.mobile) { if (now - (this._lastF || 0) < 15) return; this._lastF = now; }   // (2026-11-30) phones and tablets: 60 frames a second at most; a 120 Hz screen doubled the work for nothing you can see
     if (!this.journey && this.halls && this.backroom && this.desk) this.buildJourney();
     if (this.paused) { this.clock.getDelta(); return; }
     const dt = Math.min(this.clock.getDelta(), 1 / 20);
@@ -4702,7 +4723,7 @@ export class Museum {
     else { this.camera.position.copy(this.goalPos); this.lookCur.copy(this.goalLook); this.camera.lookAt(this.goalLook); }
     { const fg = this.fovFor(this.journey?.on && !this.journey.off && this.fovGoal ? this.fovGoal : 55);   // the vitrine zoom (see updateJourney); taller on a portrait screen
       if (Math.abs(this.camera.fov - fg) > .02) { this.camera.fov += (fg - this.camera.fov) * (1 - Math.exp(-dt * 3.5)); this.camera.updateProjectionMatrix(); } }
-    { const want = .1;           // 10 cm: twice the depth precision of 5 cm (less z-fighting far off); nothing is ever nearer than that. (the view from above is cut by a level clipping plane in the render pass, not by the near plane)
+    { const want = this._nearCut || .1;           // (the descent's cut, while it lasts) 10 cm: twice the depth precision of 5 cm (less z-fighting far off); nothing is ever nearer than that. (the view from above is cut by a level clipping plane in the render pass, not by the near plane)
       if (Math.abs(this.camera.near - want) > .001) { this.camera.near = want; this.camera.updateProjectionMatrix(); } }
     if (this.spinners) for (const o of this.spinners) o.rotation[o.userData.spinAxis || 'y'] += dt * (o.userData.spin || .18);
     if (this.tickers) for (const f of this.tickers) f(TIME.value, dt);   // small looping animations (Hall 01's folding carton)   // slow turntables (and Hall 05's records)
@@ -4788,12 +4809,12 @@ export class Museum {
     if (on) { const s = this.focusPoint.clone().project(this.camera); u.uC.value.set(s.x * .5 + .5, s.y * .5 + .5); }
     u.uAmt.value += ((on ? 1 : 0) - u.uAmt.value) * (1 - Math.exp(-dt * 2.5));
     u.uAsp.value = innerWidth / innerHeight;
-    this.focus.enabled = !this.ease && (this.perfOff || u.uAmt.value > .006);   // nothing to blur (or a struggling GPU): skip the whole full-screen pass
+    this.focus.enabled = !this.noFocus && !this.ease && (this.perfOff || u.uAmt.value > .006);   // nothing to blur (or a struggling GPU): skip the whole full-screen pass
     // at a work, keep a wider area sharp and drop the lens fringing, so lettering on a package stays crisp
     u.uR.value = on ? .44 : .34;
     if (this.film) { const f = this.film.uniforms, k = 1 - Math.exp(-dt * 3);
       f.uCA.value += ((sharp ? 0 : on ? .0006 : .003) - f.uCA.value) * k; f.uGrain.value += ((sharp ? .006 : .022) - f.uGrain.value) * k; }
-    this.focus.enabled = !this.ease && u.uAmt.value > .01;   // no blur pass at all unless you are at a work (or the GPU is struggling)
+    this.focus.enabled = !this.noFocus && !this.ease && u.uAmt.value > .01;   // no blur pass at all unless you are at a work (or the GPU is struggling)
     if (this.nanPass) this.nanPass.enabled = this.bloom.enabled;   // the NaN clean-up only matters for the glow
   }
 
@@ -4845,7 +4866,7 @@ export class Museum {
     // still slow at the lowest size for ~3 s: drop the glow and the depth-of-field too (they cost a full-screen pass each); back on when it recovers
     a.slow = fps < 30 && pr <= floor + .01 ? a.slow + 1 : Math.max(0, a.slow - 1);
     if (a.slow >= 6) this.ease = true; else if (a.slow === 0 && fps > 50) this.ease = false;
-    this.bloom.enabled = this.gpu.tier !== 'low' && !this.ease;
+    this.bloom.enabled = this.gpu.tier !== 'low' && !this.ease && !DEVICE.mobile;
     if (pr !== this.pr) { this.pr = pr; this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr); this.resize(); a.cool = 1200; }
   }
 
