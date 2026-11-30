@@ -2854,7 +2854,7 @@ export class Museum {
     const q = this._afterEntry?.splice(0) || []; const next = () => { if (this._descending) return setTimeout(next, 300); const f = q.shift(); if (!f) return; f(); setTimeout(next, 250); }; setTimeout(next, 400); }   // (what waited for Enter resumes one thing at a time: all at once stuttered the descent)
   afterEntry() { return new Promise(res => (this.entryReady || this.allReady) ? res() : (this._afterEntry ||= []).push(res)); }
   checkEntry() {   // (2026-11-29, his call: under 15 s anywhere) Enter lights once the Rotunda and Hall 01 are complete: their light, their pictures, their packages compiled. The later halls finish behind, long before anyone can walk there
-    const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded)); };
+    const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded && !x.map?.userData?.real)); };   // (the Rotunda's light really in, not its stand-in colour)
     this._entryWhy = { ready: !!this.ready, cases: !!this._casesDone, first: this._firstLeft || 0, rot: done('rot'), pack: done('packaging'), t: Math.round(performance.now()) };
     if (this.entryReady || !this.ready || !this._casesDone || (this._firstLeft || 0) > 0) return;
     if (!done('rot') || !done('packaging')) return;
@@ -3307,6 +3307,9 @@ export class Museum {
           tex.image = pre; tex.needsUpdate = true; try { this.renderer.initTexture(tex); } catch (e) {} res(); };
         (pre.decode ? pre.decode() : Promise.resolve()).then(done, () => (pre.complete && pre.naturalWidth ? done() : res())); })); rotLeft--; }   // (decoded off the main thread first: uploading an undecoded picture decodes it on the spot)
       else tex = isRot ? this.loader.load(`assets/museum/bake_${o.name}.jpg`, t => { try { this.renderer.initTexture(t); } catch (e) {} if (--rotLeft <= 0) this.openGate(); }, undefined, () => this.openGate()) : new THREE.Texture();
+      if (isRot && tex && !(tex.image && (tex.image.width || tex.image.length))) {   // (2026-12-01) until the Rotunda's light arrives, a soft stone colour, never black (the empty texture drew black during the descent)
+        const ph = document.createElement('canvas'); ph.width = ph.height = 2; const px = ph.getContext('2d'); px.fillStyle = o.name.includes('floor') ? '#7d7369' : o.name.startsWith('cp_') ? '#5a0c08' : '#cdbfae'; px.fillRect(0, 0, 2, 2);
+        const pt = new THREE.CanvasTexture(ph); pt.colorSpace = THREE.SRGBColorSpace; pt.userData.real = tex; tex.userData.waitFor = pt; }   // (a stand-in texture of its own: the real one keeps its own GPU slot)
       if (!isRot) this.prepAdd();
       const viaKtx = r => this.ktx2.load(ktxUrl(bp), ct => { this.prepTick(); adoptKTX(tex, ct); tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); o.material.userData.loaded = true; this.idleUpload(tex); r(); }, undefined, () => viaPic(r));
       const viaPic = r => hallLoader.load(`assets/museum/bake_${o.name}.jpg`, img => { this.prepTick();
@@ -3330,7 +3333,11 @@ export class Museum {
         }
         o.geometry.setIndex(keep);
       }
-      o.material = new THREE.MeshBasicMaterial({ map: tex, color: gain.clone() });
+      o.material = new THREE.MeshBasicMaterial({ map: tex.userData.waitFor || tex, color: gain.clone() });
+      if (tex.userData.waitFor) { (this._rotStandIns ||= []).push(o.material);   // (swapped for the real light the moment it's in, on its own timer: the frame loop doesn't run this early)
+        this._rotSwap ||= setInterval(() => { this._rotStandIns = this._rotStandIns.filter(m => { const rt = m.map?.userData?.real; if (!rt) return false; const im = rt.image;
+          if (im && (im.width || im.data || (rt.mipmaps && rt.mipmaps.length))) { m.map = rt; return false; } return true; });
+          if (!this._rotStandIns.length) { clearInterval(this._rotSwap); this._rotSwap = null; this.checkEntry?.(); } }, 100); }
       if (isRot) { o.material.polygonOffset = true; o.material.polygonOffsetFactor = -1; o.material.polygonOffsetUnits = -4; }   // shared doorway faces: no flicker
       if (!o.name.startsWith('rot_')) o.material.color.multiplyScalar(.92);
       if (o.name.startsWith('campaigns_') && artIn('campaigns')) o.material.color.multiply(floor ? new THREE.Color(.46, .52, .44) : new THREE.Color(.5, .6, .52));   // the runway hall: green-grey, like a clearing under trees
@@ -3389,7 +3396,7 @@ export class Museum {
           try { await this.captureProbes(); this._probesDone = true; } catch (e) {}
           try { await this.preWalk('rest'); this._restDone = true; } catch (e) {} }   // (every stop rehearsed behind the loader again: run after Enter it froze the descent for 1-1.6 s)
         this._casesDone = true;   // (the heavy one-off building all done: Enter can light once Hall 01's pictures and light are in)
-        { const tc = performance.now(), iv = setInterval(() => { this.checkEntry(); if (!this.entryReady && performance.now() - tc > 25000) { console.warn('[NavGod] entry forced', JSON.stringify(this._entryWhy)); this.markEntry(); } if (this.entryReady || this.allReady) clearInterval(iv); }, 250); }   // (a safety net: never held for ever)
+        { const tc = performance.now(), iv = setInterval(() => { this.checkEntry(); if (!this.entryReady && performance.now() - tc > 25000 && ((this.bakedMats?.rot || []).every(x => !x.map?.userData?.real) || performance.now() - tc > 60000)) { console.warn('[NavGod] entry forced', JSON.stringify(this._entryWhy)); this.markEntry(); } if (this.entryReady || this.allReady) clearInterval(iv); }, 250); }   // (a safety net: never held for ever)
         await this._entryP;   // (the way in first)
         // CenterPiece (its page parse blocks ~0.6 s) starts loading now, alongside the bakes and the floors' shine, not after them (~2 s sooner to Enter; laptops; phones load it on the flight in)
         const cpGo = !this.entered && !this.entryReady && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading, cpP = cpGo ? (this._cpLoading = true, Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
