@@ -257,7 +257,8 @@ export function bankSteps(world, hall, HALL_H) {
           }
           for (const x of [0, w - 10 * S]) { c.fillStyle = '#7a5a26'; c.fillRect(x, 0, 10 * S, h); }
           backT.needsUpdate = true; world.prepTick?.(); };
-        let left = pics.length; (world.afterEntry ? world.afterEntry() : Promise.resolve()).then(() => pics.forEach((u, i) => { const im = new Image(); im.onload = im.onerror = () => { ims[i] = im; if (--left === 0) draw(); }; im.src = u; })); }
+        let left = pics.length; (world.afterEntry ? world.afterEntry() : Promise.resolve()).then(() => pics.forEach((u, i) => { const im = new Image(); let tries = 0; im.onerror = () => { if (tries++ < 2) { im.src = u + '?r=' + tries; return; } im.onload(); };   // (2026-12-01: a failed picture is asked for again; if it never comes a blank stands in, so drawing never breaks)
+          im.onload = () => { if (!im.naturalWidth) { const b = document.createElement('canvas'); b.width = b.height = 2; ims[i] = b; } else ims[i] = im; if (--left === 0) draw(); }; im.src = u; })); }
       const roomU = { uBox: { value: boxes }, uBack: { value: backT }, uFloor: { value: vfloor }, uCam: { value: new THREE.Vector3() }, uW: { value: 3.4 }, uH: { value: 3.5 }, uD: { value: 3.6 }, uY0: { value: -VY } };
       const roomM = new THREE.ShaderMaterial({ uniforms: roomU,
         vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
