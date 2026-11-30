@@ -222,8 +222,8 @@ const TIERS = {
 };
 // phones and tablets (on top of 'low'): their screens are dense (2-3x), so the resolution is held lower and adapts with the frame rate; smaller shadow maps, less dust
 const MOBILE_Q = {
-  phone:  { prStart: Math.min(devicePixelRatio, 1.5), prMax: Math.min(devicePixelRatio, 2), prMin: Math.min(devicePixelRatio, 1.1), shadowMap: 512, dust: 120, noShadows: true },   // (2026-11-29: 1.25x/1.75x on a 3x screen still read as blur on his phone; starts at 1.5x, climbs to 2.25x with time to spare; adapt() lowers it if the phone can't hold the frame rate)
-  tablet: { prStart: Math.min(devicePixelRatio, 1.5), prMax: Math.min(devicePixelRatio, 2), prMin: Math.min(devicePixelRatio, 1.1), shadowMap: 768, dust: 200, noShadows: true },
+  phone:  { prStart: Math.min(devicePixelRatio, 1.75), prMax: Math.min(devicePixelRatio, 2.5), prMin: Math.min(devicePixelRatio, 1.4), shadowMap: 512, dust: 120, noShadows: true },   // (2026-11-29: 1.25x/1.75x on a 3x screen still read as blur on his phone; starts at 1.5x, climbs to 2.25x with time to spare; adapt() lowers it if the phone can't hold the frame rate)
+  tablet: { prStart: Math.min(devicePixelRatio, 1.75), prMax: Math.min(devicePixelRatio, 2), prMin: Math.min(devicePixelRatio, 1.3), shadowMap: 768, dust: 200, noShadows: true },
 };
 
 /* =========================================================
@@ -4664,7 +4664,7 @@ export class Museum {
      ========================================================= */
   loop(now) {
     requestAnimationFrame(this.loop);
-    if (DEVICE.mobile) { if (now - (this._lastF || 0) < 15) return; this._lastF = now; }   // (2026-11-30) phones and tablets: 60 frames a second at most; a 120 Hz screen doubled the work for nothing you can see
+    if (DEVICE.mobile) { if (now - (this._lastF || 0) < 12) return; this._lastF = now; }   // (2026-11-30) phones and tablets: a 120 Hz screen draws every other frame (60); 60 and 90 Hz screens draw every frame (15 ms here halved 90 Hz phones to 45 fps, which adapt() read as slow and blurred them)
     if (!this.journey && this.halls && this.backroom && this.desk) this.buildJourney();
     if (this.paused) { this.clock.getDelta(); return; }
     const dt = Math.min(this.clock.getDelta(), 1 / 20);
@@ -4856,11 +4856,11 @@ export class Museum {
     if (a.cool > 0) return;
     let pr = this.pr;
     // a still view (at a work, a salon wall) may be rendered sharper, but only with time to spare: on a weak GPU smoothness wins
-    const spare = fps > 56 && a.ema < 18;
+    const mob = DEVICE.mobile, spare = mob ? fps > 50 && a.ema < 21 : fps > 56 && a.ema < 18;   // (phones: judged against the 60 they are capped to)
     const salon = this.state === 'exhibit' && this.exhibitObj?.userData.salon && !this.exhibitObj.userData.runway;
     const top = salon && spare ? Math.max(this.prMax, Math.min(2, Math.max(1.5, devicePixelRatio))) : this.prMax;
     const floor = this.Q.prMin;
-    if (fps < 45 && pr > floor) pr = Math.max(floor, pr - (fps < 25 ? .25 : .1));
+    if (fps < (mob ? 38 : 45) && pr > floor) pr = Math.max(floor, pr - (fps < 25 ? .25 : .1));
     else if (spare && pr < top) pr = Math.min(top, pr + .1);
     else if (pr > top) pr = top;
     // still slow at the lowest size for ~3 s: drop the glow and the depth-of-field too (they cost a full-screen pass each); back on when it recovers
