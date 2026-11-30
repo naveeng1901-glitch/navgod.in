@@ -883,3 +883,5 @@ html[data-device=phone] body.in-museum #dock-contact:active{transform:translateY
 html[data-device=phone] body.in-museum[data-state="exhibit"] #dock-contact{transition:background .2s,color .2s,transform .15s,left .25s}
 html[data-device=phone] .turn .nl{display:none!important}
 #map .map-cap{font:700 clamp(13px,1vw,15px)/1.2 var(--sans)!important;margin-top:6px;display:block}   /* same as Back / Next (his call) */
+/* laptops (2026-11-30, his call): the caption line sits under the bottom row, below case study */
+html:not([data-device=phone]) #guide,html:not([data-device=phone]) body[data-state="exhibit"] #guide{bottom:max(10px,calc(var(--row) - 21px - 36px))!important}

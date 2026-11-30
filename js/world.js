@@ -34,6 +34,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HALLS, BACKROOM, WORKS, DESK_ITEMS, ORDER, N_ROOMS, hallOf, coverOf } from './data.js';
 import { Butterfly, makeChrysalis } from './butterfly.js';
 import { Desk } from './desk.js';
+import { buildAfterHours, furnishAfterHours } from './after-hours.js';
 import { CeilingEye } from './ceiling-eye.js';
 import { WeaveWall } from './weave-wall.js';
 import { buildLanterns } from './lanterns.js';
@@ -530,7 +531,7 @@ export class Museum {
     const side = new THREE.MeshBasicMaterial({ color: '#c9b9a4' });
     this._keys = [];
     [BACKROOM, ...HALLS].forEach(h => {
-      const num = h === BACKROOM ? '06' : h.num, name = (h === BACKROOM ? 'Blender & 3D' : h.title).toUpperCase();
+      const num = h === BACKROOM ? '06' : h.num, name = (h === BACKROOM ? 'After Hours' : h.title).toUpperCase();
       const draw = () => textTexture((x, w, hh) => carve(x, name, w / 2, hh * .52, fit(name, w * .9, .44 * px), fit(name, w * .9, .44 * px) * trk(name)), cw, ch, true);   // (full size: the cut letters read canvas.width)
       const tex = draw();
       const a = angleOf(h.k), out = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
@@ -574,7 +575,7 @@ export class Museum {
     if (!this.desk || this.castle) return;
     const gltf = await new GLTFLoader().loadAsync('assets/museum/castle2-glb.wasm');   // rebuilt in Blender: battlements, lit windows, slate spires, gilt finials, pennants
     const root = gltf.scene; root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), H = 5.8, k = H / size.y;
+    const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), H = 3.4, k = H / size.y;   // (2026-11-30: 3.4 m, an art piece under glass in the After Hours corner)
     // stone, slate and gilt, drawn once; UVs projected from the world so every block is the same size
     const R_ = (a, b) => a + Math.random() * (b - a);
     const stone = textTexture((c, w, h) => {   // weathered limestone: uneven blocks, each its own tone, dirt in the joints, rain streaks
@@ -645,31 +646,19 @@ export class Museum {
       }
       const m = new THREE.Mesh(geo, mt); m.castShadow = mt !== glowM; m.receiveShadow = true; g.add(m);
     });
-    // it stands on its own stepped stone base (modelled), straight on the floor
-    const at = this.castleAt;
-    g.position.copy(at).setY(.12); g.rotation.y = Math.PI;
+    // (2026-11-30) After Hours: the castle as an art piece, on a walnut plinth with a brass edge, under a glass case
+    const at = this.castleAt, PL = .55;
+    g.position.copy(at).setY(PL); g.rotation.y = Math.atan2(-4.2, -4.6);   // (its front turned to where you stand)
     this.scene.add(g); this.castle = g;
-    // a dark stone dais and a ring of brass posts with red velvet ropes, like a museum's prize exhibit
-    const fb = new THREE.Box3().setFromObject(g), rx = (fb.max.x - fb.min.x) / 2 + .55, rz = (fb.max.z - fb.min.z) / 2 + .6;
-    const dais = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.03, .12, 96), new THREE.MeshStandardMaterial({ color: '#2b2520', roughness: .55, envMap: env, envMapIntensity: .7 }));
-    dais.scale.set(rx + .25, 1, rz + .25); dais.position.copy(at).setY(.06); dais.receiveShadow = true; this.scene.add(dais);
-    const brass = new THREE.MeshStandardMaterial({ color: '#c8963e', roughness: .25, metalness: 1, envMap: env, envMapIntensity: 1.5 });
-    const velvet = new THREE.MeshStandardMaterial({ color: '#7a0c14', roughness: .95, envMap: env, envMapIntensity: .4 });
-    const posts = new THREE.Group(), NP = 10, ph = .95, tops = [];
-    for (let i = 0; i < NP; i++) {
-      const a = i / NP * Math.PI * 2, p = new THREE.Vector3(at.x + Math.cos(a) * rx, 0, at.z + Math.sin(a) * rz);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(.13, .15, .04, 32), brass); base.position.copy(p).setY(.14);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.026, .03, ph, 16), brass); pole.position.copy(p).setY(.14 + ph / 2);
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(.055, 20, 14), brass); cap.position.copy(p).setY(.14 + ph + .03);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.04, .01, 8, 20), brass); ring.position.copy(p).setY(.14 + ph - .06); ring.rotation.y = -a;
-      [base, pole, cap, ring].forEach(m => { m.castShadow = true; posts.add(m); }); tops.push(p.clone().setY(.14 + ph - .07));
-    }
-    for (let i = 0; i < NP; i++) {   // each rope sags between its posts
-      const A = tops[i], B = tops[(i + 1) % NP], mid = A.clone().lerp(B, .5).setY(A.y - .2);
-      const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(A, mid, B), 24, .022, 10), velvet);
-      rope.castShadow = true; posts.add(rope);
-    }
-    this.scene.add(posts);
+    const fb = new THREE.Box3().setFromObject(g), cw = Math.max(fb.max.x - fb.min.x, fb.max.z - fb.min.z) + .5, ch = fb.max.y - PL + .35;
+    const wal = new THREE.MeshStandardMaterial({ color: '#3b2416', roughness: .55, envMap: env, envMapIntensity: .6 });
+    const brassM = new THREE.MeshStandardMaterial({ color: '#c8963e', roughness: .28, metalness: 1, envMap: env, envMapIntensity: 1.4 });
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(cw + .2, PL, cw + .2), wal); plinth.position.copy(at).setY(PL / 2); plinth.receiveShadow = true; this.scene.add(plinth);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(cw + .24, .025, cw + .24), brassM); trim.position.copy(at).setY(PL); this.scene.add(trim);
+    const glassM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .05, transparent: true, opacity: .1, envMap: env, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide });
+    { const t = textTexture((c, w, h) => { c.fillStyle = '#b8863a'; c.fillRect(0, 0, w, h); c.fillStyle = '#2a1a0c'; c.textAlign = 'center'; c.font = `600 ${h * .34}px "Bodoni Moda", Georgia, serif`; c.fillText('THE CASTLE', w / 2, h * .48); c.font = `italic 400 ${h * .2}px "Bodoni Moda", Georgia, serif`; c.fillText('modelled & lit in Blender', w / 2, h * .8); }, 512, 160);
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(.5, .16), new THREE.MeshStandardMaterial({ map: t, roughness: .35, metalness: .6, envMap: env })); pl.position.set(at.x, PL * .6, at.z - (cw + .2) / 2 - .01); pl.rotation.y = Math.PI; this.scene.add(pl); }
+    for (const o of [plinth, trim]) this.backroom?.group.attach(o); this.backroom?.group.attach(g);
     // (its key, fill and rim lights are made at startup in buildBackroom: adding lights later recompiles every material in the museum, a ~10 s freeze)
   }
   /* ---------- the showreel: a framed screen on the end wall, turning the 3D work round one piece at a time ---------- */
@@ -783,37 +772,13 @@ export class Museum {
     if (!this.desk || this.deskFilled) return; this.deskFilled = true;
     await this.buildCastle().catch(e => console.warn('[NavGod] castle', e));
     await new Promise(r => setTimeout(r, 30));
-    const { buildProduct, useKTX } = await loadProducts(), g = this.desk.group, top = 1.05; useKTX?.(this.ktxFor);
-    // the six packages across the back of the desk, each shown at about the same height
-    const models = ['altura', 'kazaar', 'cheese_open', 'donut', 'matches', 'playable'];
-    // (2026-11-29, his ask) one shared scale for all six, so they keep their real sizes against each other (each fitted alone, the matchbox stood as tall as the gin)
-    const built = [];
-    for (let i = 0; i < models.length; i++) { try { const m = await buildProduct(models[i], this.renderer, 'trials/'); built[i] = m; } catch (e) { console.warn('desk model', models[i], e); } await new Promise(r => setTimeout(r, 30)); }
-    const dims = built.map(m => m ? new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()) : null).filter(Boolean);
-    const K = Math.min(.55 / Math.max(...dims.map(d => d.y)), .62 / Math.max(...dims.map(d => Math.max(d.x, d.z))));
-    for (let i = 0; i < models.length; i++) {
-      try {
-        const m = built[i]; if (!m) continue; const b = new THREE.Box3();
-        m.scale.setScalar(K); m.rotation.y = Math.PI + (i - 2.5) * -.14;
-        if (models[i] === 'matches') m.rotation.set(-1.0, Math.PI, 0);
-        const holder = new THREE.Group(); holder.position.set(-1.85 + i * .74, top, .55); holder.add(m); g.add(holder); (this.reelModels ||= []).push({ id: models[i], obj: m });
-        b.setFromObject(holder); holder.position.y += top - b.min.y;
-        m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; [].concat(o.material).forEach(mt => { if ('envMap' in mt) { mt.envMap = this.caseEnv; mt.envMapIntensity = 1.25; mt.needsUpdate = true; } }); } });
-      } catch (e) { console.warn('desk model', models[i], e); }
-      await new Promise(r => setTimeout(r, 30));
-    }
-    // the books and magazines in front: the lookbook, the two INKED covers, The Characters, the Donut fold-out closed
-    const load = f => { const t = this.loader.load(f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-    const paper = new THREE.MeshStandardMaterial({ color: '#ece6da', roughness: .9 });
-    const book = (f, w, d, th, x, z, ry, y0 = 0) => {
-      const cover = new THREE.MeshStandardMaterial({ map: load(f), roughness: .6 });
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, th, d), [paper, paper, cover, paper, paper, paper]);
-      m.position.set(x, top + th / 2 + y0, z); m.rotation.y = Math.PI + ry; m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
-    };
-    book('assets/editorial/daily/p00.jpg', .4, .4, .035, -1.5, -.45, .12);
-    book('assets/editorial/inked/p00.jpg', .3, .42, .006, -.62, -.42, -.08); book('assets/editorial/inked/p01.jpg', .3, .42, .006, -.48, -.5, .16, .007);
-    book('assets/editorial/characters/p00.jpg', .32, .42, .01, .42, -.45, -.1);
-    book('assets/projects/donutbook/cover.jpg', .4, .4, .012, 1.4, -.45, .06);
+    // (2026-11-30) After Hours: no desk of products any more; his Kazaar fills the bar's shelves and stands on the side table
+    const { buildProduct, useKTX } = await loadProducts(); useKTX?.(this.ktxFor); let kz = null;
+    try { kz = await buildProduct('kazaar', this.renderer, 'trials/');
+      { kz.updateMatrixWorld(true); const drop = [], keep = new THREE.Box3();   // (2026-11-30, his call) the bottle only: the box (the square part beside it) stays in Hall 01
+        kz.traverse(o => { if (!o.isMesh) return; const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3()); if (sz.x > .105 && sz.z > .105) drop.push(o); else keep.union(b); });
+        drop.forEach(o => o.parent.remove(o)); const c = keep.getCenter(new THREE.Vector3()); kz.children.forEach(ch => { ch.position.x -= c.x; ch.position.z -= c.z; }); } kz.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(mt => { if ('envMap' in mt) { mt.envMap = this.caseEnv; mt.envMapIntensity = 1.25; mt.needsUpdate = true; } }); }); } catch (e) { console.warn('[NavGod] kazaar', e); }
+    if (this.afterHours) furnishAfterHours(this, this.afterHours, kz).catch(e => console.warn('[NavGod] after hours', e));   // (not awaited: the furniture loads after Enter, long before anyone reaches the last room)
     this.deskReady = true;
   }
 
@@ -2861,10 +2826,10 @@ export class Museum {
     this.mark(part === 'entry' ? 'rotunda' : 'stops');
     if (part !== 'entry') {
       // (inside: wait for a still moment, standing at a work, where a short pause goes unseen)
-      if (this.entered || this.state !== 'idle') for (let k = 0; k < 600 && !(this.state === 'exhibit' && this.journey?.seek == null && performance.now() - (this._still || 0) > 900); k++) await new Promise(res => setTimeout(res, 200));
+      if (this.entered || this.state !== 'idle') for (let k = 0; k < 600 && !((this.state === 'exhibit' || this.state === 'backroom') && this.journey?.seek == null && performance.now() - (this._still || 0) > 900); k++) await new Promise(res => setTimeout(res, 200));
       // the showreel in the Blender hall: its little studio is built, compiled and drawn once now
       this.prepAdd(1); this._reelForce = true;
-      for (let i = 0; i < 60 && !(this.reel && this.reel.ok); i++) { try { this.updateReel(performance.now() / 1000); } catch (e) {} await new Promise(res => setTimeout(res, 100)); }
+      for (let i = 0; this.reel && i < 60 && !this.reel.ok; i++) { try { this.updateReel(performance.now() / 1000); } catch (e) {} await new Promise(res => setTimeout(res, 100)); }
       try { this.updateReel(performance.now() / 1000); } catch (e) {}
       // and every piece drawn into the screen once, each on its own backdrop: compiling alone missed some variants, and the room froze ~0.4 s the first time you walked in
       try { const R = this.reel, r = this.renderer; if (R && R.items && R.ok) { const prev = r.getRenderTarget(), sh = r.shadowMap.autoUpdate, clip = r.clippingPlanes; r.shadowMap.autoUpdate = false; r.clippingPlanes = [];
@@ -3067,42 +3032,19 @@ export class Museum {
     // back room sits straight ahead on +z, so the desk can use world axes
     const origin = new THREE.Vector3(-3.0, 0, R0 + L / 2);   // the desk on the right; the castle stands on the left
     this.desk = new Desk(this.scene, origin);
-    { // (2026-11-29, his pick) a director's chair in front of the castle, turned to it: light oak X-frame, black canvas seat, NAVGOD on the backrest
-      this.makeCaseEnvNow(); const oak = new THREE.MeshStandardMaterial({ color: '#c49a6c', roughness: .5, envMap: this.caseEnv, envMapIntensity: .7 }), canvasM = new THREE.MeshStandardMaterial({ color: '#161616', roughness: .9, envMap: this.caseEnv, envMapIntensity: .3 });
-      const ch = new THREE.Group(), bx = (w, h, d, m, x, y, z, rz = 0, rx = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); ch.add(o); return o; };
-      for (const sx of [-1, 1]) { const x = sx * .27;
-        bx(.035, .95, .035, oak, x, .44, .0, 0, .42); bx(.035, .95, .035, oak, x, .44, .0, 0, -.42);   // the crossed legs
-        bx(.035, .035, .48, oak, x, .02, 0); bx(.035, 1.25, .035, oak, x, .62, -.2);                    // the foot rail and the tall back post
-        bx(.05, .03, .46, oak, x, .98, .0); bx(.035, .3, .035, oak, x, .83, .2); }                      // the arm rest and its front post
-      bx(.56, .025, .44, canvasM, 0, .79, 0);                                                            // the canvas seat
-      bx(.54, .035, .035, oak, 0, .2, .17); bx(.54, .035, .035, oak, 0, .2, -.17);                       // the footrests
-      { const t = textTexture((c, w, h) => { c.fillStyle = '#161616'; c.fillRect(0, 0, w, h); c.fillStyle = '#f2ece2'; c.font = `700 ${h * .42}px "Bodoni Moda", Georgia, serif`; c.textAlign = 'center'; c.fillText('NAVGOD', w / 2, h * .66); }, 512, 160);
-        const back = new THREE.Mesh(new THREE.BoxGeometry(.56, .2, .02), [canvasM, canvasM, canvasM, canvasM, new THREE.MeshStandardMaterial({ map: t, roughness: .9 }), new THREE.MeshStandardMaterial({ map: t, roughness: .9 })]); back.position.set(0, 1.12, -.2); ch.add(back); }
-      const cpos = new THREE.Vector3(1.0, 0, origin.z + 1.3), ctgt = new THREE.Vector3(3.3, 0, origin.z + 4.0);
-      ch.position.copy(cpos); ch.lookAt(ctgt); this.scene.add(ch); g.attach(ch);
-      const sh = this.shadowMesh('blob', 1.0, 1.0, .4); sh.rotation.x = -Math.PI / 2; sh.position.set(cpos.x, .012, cpos.z); this.scene.add(sh); g.attach(sh); }
     { // the castle's lights exist from the start (the castle itself arrives later): a key with shadows, a warm fill, a cool rim
-      const at = this.castleAt = new THREE.Vector3(3.3, 0, origin.z + 4.0), tgt = new THREE.Object3D(); tgt.position.copy(at).setY(2.2); this.scene.add(tgt);
+      const at = this.castleAt = new THREE.Vector3(5.4, 0, R0 + L - 2.7), tgt = new THREE.Object3D(); tgt.position.copy(at).setY(2.2); this.scene.add(tgt);
       const key = new THREE.SpotLight('#ffe2c0', 34, 16, .45, .55, 1.2); key.position.set(at.x - 3.2, 6.3, at.z - 3.4); key.target = tgt;
       key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0008; this.scene.add(key);
       const fill = new THREE.SpotLight('#ffcf9a', 14, 16, .5, .8, 1.2); fill.position.set(at.x + 3.4, 6.3, at.z - 2.4); fill.target = tgt; this.scene.add(fill);
       const rim = new THREE.SpotLight('#9fb6ff', 8, 12, .6, .8, 1.2); rim.position.set(at.x, 6.3, at.z + 2.6); rim.target = tgt; this.scene.add(rim);
     }
-    // a red neon sign on the far wall, handwritten-ish, that flickers on as you come in
-    {
-      const c = document.createElement('canvas'); c.width = 2048; c.height = 512; const x = c.getContext('2d');
-      x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `italic 400 250px ${ITALIC}`;
-      x.shadowColor = '#ff2a1a'; x.shadowBlur = 60; x.fillStyle = '#ff3b28'; x.fillText('thanks for looking', 1024, 250);
-      x.shadowBlur = 18; x.fillText('thanks for looking', 1024, 250);
-      x.shadowBlur = 0; x.fillStyle = '#ffd9cf'; x.font = `italic 400 244px ${ITALIC}`; x.fillText('thanks for looking', 1024, 250);   // the bright core of the tube
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const neon = this.neon = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, color: new THREE.Color(0, 0, 0) }));
-      neon.scale.setScalar(.48); neon.position.set(origin.x, 6.0, R0 + L - .3); neon.rotation.y = Math.PI; this.scene.add(neon);
-      const glow = this.neonGlow = new THREE.Mesh(new THREE.PlaneGeometry(10, 4), poolMaterial('#ff2a1a', 0)); glow.scale.setScalar(.48); glow.position.set(origin.x, 6.0, R0 + L - .32); glow.rotation.y = Math.PI; this.scene.add(glow);
-      this.neonOn = 0;
-    }
     this.desk.spot.shadow.mapSize.set(this.Q.shadowMap, this.Q.shadowMap);
-    this.buildReel(origin, R0 + L);
+    // (2026-11-30) After Hours: the desk's table, its products and its ceiling can go; its spotlight stays, aimed at the sofa
+    this.desk.group.children.forEach(o => { if (o !== this.desk.spot && o !== this.desk.spot.target) o.visible = false; }); this.desk.off = true;
+    this.desk.spot.position.set(3.0, 6.3, 1.2); this.desk.spot.target.position.set(3.0, .6, 3.0); this.desk.spot.angle = .62; this.desk.spot.intensity = 26;
+    this.reel = null;
+    this.afterHours = buildAfterHours(this, { R0, L });
   }
 
   /* dust drifting through the light, like a real museum at night */
@@ -3479,10 +3421,11 @@ export class Museum {
     { const r = ringAt(this.backroom.a); add(r.pos, r.look, 'rotunda', 'rotunda', { hold: true, facing: 'backroom' });
       const deskC = this.desk.origin.clone().setY(1.05), cam = this.desk.origin.clone().add(new THREE.Vector3(0, 3.5, -4.4));
       const z0 = this.desk.origin.z, cz = this.castleAt ? this.castleAt.z : z0 + 4, dx = this.desk.origin.x;
+      // (2026-11-30, his brief) After Hours: in through the door, the gaze drifts over the DJ corner without stopping, stops at the castle, then you sit down on the sofa
       add(new THREE.Vector3(0, EYE, z0 - 6.6), new THREE.Vector3(0, 2.4, z0 + 4), 'backroom', 'backroom');                                   // through the door
-      add(new THREE.Vector3(-.4, 2.3, z0 - 2.6), new THREE.Vector3(3.3, 2.9, cz), 'backroom', 'backroom', { hold: true, zoom: 50 });        // turn left: the castle
-      add(new THREE.Vector3(dx + .5, 2.45, z0 - 2.7), new THREE.Vector3(dx, 1.0, z0 + .25), 'backroom', 'backroom', { hold: true, zoom: 52 });   // turn right: the packages and books on the desk
-      add(new THREE.Vector3(dx, 3.0, z0 + 1.6), new THREE.Vector3(dx, 3.45, z0 + 8), 'backroom', 'backroom', { hold: true, zoom: 44 });               // the showreel on the end wall
+      add(new THREE.Vector3(1.6, 1.85, z0 - 4.4), new THREE.Vector3(7.2, 1.1, z0 - 5.0), 'backroom', 'backroom');                            // passing the DJ corner (no stop)
+      add(new THREE.Vector3(1.2, 2.3, cz - 4.6), new THREE.Vector3(5.4, 2.1, cz), 'backroom', 'backroom', { hold: true, zoom: 50, sign: 'castle' });       // the castle (its name and its case study, like a work)
+      add(new THREE.Vector3(0, 1.12, 24.95), new THREE.Vector3(0, 1.3, 30.7), 'backroom', 'backroom', { hold: true, zoom: 76, seat: true });  // sitting on the sofa: the screen, the bar to the right, the decks to the left
       add(new THREE.Vector3(0, EYE, z0 - 2.8), new THREE.Vector3(0, EYE, z0 - 12), 'backroom', 'backroom');                                        // turn round, back toward the door at eye height
       add(new THREE.Vector3(0, EYE, z0 - 6.4), new THREE.Vector3(0, EYE * .95, z0 - 14), 'move', 'rotunda');                                        // out through the door (never through the ceiling)
       inner(this.backroom.a, new THREE.Vector3(0, 2.6, 0)); }
@@ -3647,6 +3590,9 @@ export class Museum {
     this.goalPos.copy(at.pos);
     const sway = (this.camera.fov / 55) ** 2;   // zoomed in, the mouse moves the gaze much less
     this.goalLook.copy(at.look).add(new THREE.Vector3(-this.lookOff.x * 3 * sway, this.lookOff.y * 2 * sway, 0));
+    { const sn = J.seek == null && this.journey.nodes.find(n => n.seat && Math.abs(n.d - J.s) < .3);   // (2026-11-30) on the sofa: turn your head right round to the bar or the decks
+      if (sn) { const yaw = -this.lookOff.x / .14 * 1.05, pit = this.lookOff.y / .07 * .25, d = at.look.clone().sub(at.pos);
+        d.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); d.y += pit * d.length(); this.goalLook.copy(at.pos).add(d); } }
     { const rb_ = this.atBook; if (rb_?.reading && rb_.readL && J.seek == null) { rb_.hallG.updateMatrixWorld(); this.goalPos.copy(rb_.hallG.localToWorld(new THREE.Vector3(...rb_.readL[0]))); this.goalLook.copy(rb_.hallG.localToWorld(new THREE.Vector3(...rb_.readL[1]))); } }
     // what place are we in?
     const n = at.near, close = n.pos.distanceTo(at.pos) < .7;
@@ -3654,7 +3600,7 @@ export class Museum {
     if (n.kind === 'exhibit' && close) { state = 'exhibit'; place = n.place; }
     else if (at.a.kind === 'hall' || at.a.kind === 'exhibit' || at.b.kind === 'exhibit') { state = 'hall'; place = at.a.place !== 'rotunda' ? at.a.place : at.b.place; }
     else if (n.kind === 'backroom' && close) { state = 'backroom'; place = 'backroom'; }
-    const key = state + ':' + place + ':' + (state === 'exhibit' ? n.work : '');
+    const key = state + ':' + place + ':' + (state === 'exhibit' ? n.work : state === 'backroom' ? (n.sign || '') : '');
     { const bk = (state === 'exhibit' && n.obj?.userData.book) || null; if (bk !== this.atBook) { if (this.atBook) this.atBook.reading = false; this.atBook = bk; this.ui.pages?.(bk); } }
     { const rp = !!(state === 'exhibit' && n.obj?.userData.player); if (rp !== !!this.atPlayer) { this.atPlayer = rp; this.ui.records?.(rp); } }   // Hall 05: the record picker at the turntable
     if (key !== J.lastKey) {
@@ -3671,7 +3617,7 @@ export class Museum {
       } else {
         this.focusPoint = null; this.ui.exhibit(null); this.sharpen(null);
         if (state === 'hall') { const hall = this.halls[place]; this.hallZ = -hall.L / 2; this.setPlace('hall', place, `${hall.def.num} · ${hall.def.title}`, ''); }
-        else if (state === 'backroom') { this.desk.setVisited(this.visited); this.deskCam = n.pos.clone(); this.deskLook = n.look.clone(); this.setPlace('backroom', 'backroom', '06 · Blender & 3D', ''); }
+        else if (state === 'backroom') { this.desk.setVisited(this.visited); this.deskCam = n.pos.clone(); this.deskLook = n.look.clone(); this.setPlace('backroom', 'backroom', '06 · After Hours', ''); this._signWork = n.sign || null; if (n.sign) this.ui.exhibit(n.sign); }
         else this.setPlace('rotunda', 'rotunda', 'The Rotunda', '');
       }
     }
@@ -3838,7 +3784,7 @@ export class Museum {
     if (prev?.userData.mat?.uniforms) prev.userData.mat.uniforms.uHover.value = 0;
     if (!o) { this.ui.hover(null, false); if (this.state === 'hall') this.butterfly.forget(); return; }
     const u = o.userData;
-    if (u.type === 'arch') { u.mat.color.set('#ff2a1a').multiplyScalar(2.6); this.ui.hover(u.hall === BACKROOM ? 'Enter · 06 Blender & 3D' : `Enter · ${u.hall.num} ${u.hall.title}`, true); }
+    if (u.type === 'arch') { u.mat.color.set('#ff2a1a').multiplyScalar(2.6); this.ui.hover(u.hall === BACKROOM ? 'Enter · 06 After Hours' : `Enter · ${u.hall.num} ${u.hall.title}`, true); }
     if (u.type === 'heart') this.ui.hover(this.heartOpen ? 'Enter CenterPiece · the heart' : 'CenterPiece · sealed until the halls are seen', true);
     if (u.type === 'record') { this.ui.hover(this.recordPlayer?.k === u.k ? `${u.title} · playing` : `Play ${u.title}`, true); return; }
     if (u.type === 'work' && u.book && this.exhibitObj === o && this.state === 'exhibit') return;   // the open book: its label is set by the hover
@@ -4110,7 +4056,7 @@ export class Museum {
     if (this.busy) return;
     if (this.state !== 'rotunda') await this.goRotunda(true);
     this.setHover(null); this.ui.focus(null);
-    this.state = 'travel'; this.travelTo = 'backroom'; this.ui.place('travel', 'backroom', '06 · Blender & 3D', '');
+    this.state = 'travel'; this.travelTo = 'backroom'; this.ui.place('travel', 'backroom', '06 · After Hours', '');
     this.boostVein(BACKROOM.k);
     this.desk.setVisited(this.visited); this.desk.active = true;
     await this.turnTo(this.backroom.a);
@@ -4122,7 +4068,7 @@ export class Museum {
       this.setCam(start.pos.clone().lerp(end, t), start.look.clone().lerp(deskC, smooth(t)));
     });
     this.deskCam = end.clone(); this.deskLook = deskC.clone();
-    this.setPlace('backroom', 'backroom', '06 · Blender & 3D', 'the castle, and every package and book built in 3D');
+    this.setPlace('backroom', 'backroom', '06 · After Hours', 'the lounge at the end of the museum');
   }
 
   /* ---------- exhibit view: glide to the work on a gentle curve ---------- */
@@ -4191,7 +4137,7 @@ export class Museum {
     if (this.place !== hd.id || !['hall', 'exhibit'].includes(this.state)) await this.goHall(hd.id, false);
     await this.openExhibit(o);
   }
-  get currentWork() { return this.state === 'exhibit' ? this.exhibitObj?.userData.id : null; }
+  get currentWork() { return this.state === 'exhibit' ? this.exhibitObj?.userData.id : this.state === 'backroom' ? this._signWork || null : null; }   // (the castle's stop counts as a work: its case study)
   stepWork(d) { if (this.journey?.on && !this.journey.off) return this.journeyStep(d); return this._stepWork && this._stepWork(d); }
 
   /* ---------- into the heart: butterfly → chrysalis → worm ---------- */

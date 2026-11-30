@@ -155,6 +155,7 @@ export class Desk {
 
   /* ---------- grabbing ---------- */
   pick(raycaster) {
+    if (this.off) return null;   // (2026-11-30: After Hours has no desk game)
     const meshes = this.items.filter(i => i.solid).map(i => i.mesh);
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (!hit) return null;
@@ -185,6 +186,7 @@ export class Desk {
     this.held = null;
   }
   hoverItem(raycaster) {
+    if (this.off) return null;
     const meshes = this.items.filter(i => i.solid).map(i => i.mesh);
     const hit = raycaster.intersectObjects(meshes, false)[0];
     return hit ? hit.object.userData.deskItem : null;

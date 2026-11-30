@@ -5,6 +5,7 @@
    ========================================================= */
 export const WORKS = {
   altura:    { title: 'Altura', hook: 'The mountain comes to your cup',                   cat: 'Packaging',            color: '#8fc1b5', aspect: .793, n: 10, case: 'altura', desc: "Mountain Dip tea. Each tea bag is cut like one of India's peaks and sits on the rim of your cup: the mountain comes to you." },
+  castle:    { title: 'The Castle', hook: 'Modelled and lit in Blender', cat: '3D · Blender', color: '#c8963e', aspect: 1, n: 1, case: 'castle', desc: 'A storybook castle, modelled, textured and lit in Blender.' },
   kazaar:    { title: 'Kazaar', hook: 'A monsoon gin from Assam',                   cat: 'Packaging · Branding', color: '#c9a04a', aspect: 1.376, n: 4, case: 'kazaar', desc: 'A monsoon gin distilled in Assam, pulling from Kaziranga\'s rain, rhinos and botanicals: earthy, wild and a little mysterious.' },
   cheese:    { title: 'Eleftheria', hook: 'Break the word, share the wheel',              cat: 'Packaging',            color: '#e8c95a', aspect: 1.965, n: 10, case: 'eleftheria', desc: 'Break the word, share the wheel. Six wedge cartons spell C-H-E-E-S-E; pull one out and the sticker stays in the centre.' },
   donuts:    { title: 'Donut Protocol', hook: 'Don\u2019t open. Okay fine\u2026 open.',           cat: 'Packaging',            color: '#e3a23b', aspect: .903, n: 6, case: 'donut', desc: '"Don\'t open. Okay fine… open." A donut box with a sense of humour.' },
@@ -36,7 +37,7 @@ export const HALLS = [
   { id: 'editorial', k: 4, num: '04', title: 'Editorial & Print',       stage: 'press', works: ['daily', 'inked', 'characters', 'donutbook'], slots: ['nasa'] },   // a fifth station kept for Down to Earth   // The Concert Times left out (2026-11-11)
   { id: 'redesign',  k: 5, num: '05', title: 'Redesign',          stage: 'frames', works: ['currency', 'albums'] },   // (side = i % 2: currency lands on the right wall, albums on the left) (404 left out for now, 2026-11-13)
 ];
-export const BACKROOM = { id: 'backroom', k: 0, num: 'BR', title: 'Blender & 3D' };   // the Blender hall (was the back room)
+export const BACKROOM = { id: 'backroom', k: 0, num: 'BR', title: 'After Hours' };   // the Blender hall (was the back room)
 export const N_ROOMS = HALLS.length + 1; // arches around the rotunda
 
 // the guided tour walks this order

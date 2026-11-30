@@ -1120,5 +1120,80 @@
    "src": "c01.jpg",
    "cap": ""
   }
+ },
+ {
+  "slug": "castle",
+  "title": "The Castle",
+  "sub": "A storybook castle, modelled and lit in Blender",
+  "year": "2026",
+  "kind": "3D · Blender",
+  "format": "A miniature castle for the museum's lounge, about 3.4 m tall in the room",
+  "role": "Modelling, texturing, lighting, real-time build",
+  "lede": "It started as two dozen cones and cylinders.",
+  "body": [
+   "The first castle was a blockout: 24 primitives, under three thousand triangles, just enough to find the silhouette. Tall spires against a squat keep, a ring of crenellated wall, a tower set apart.",
+   "For the museum it was rebuilt from that sketch: towers with battlements and arrow slits, a keep with lit windows and red banners, slate spires with gilt finials, and a stepped stone base with hedges, lanterns and a gate. Every stone is the same size, projected from the world, so the castle reads as one object from across the room.",
+   "It is lit like a sculpture: a warm key, a soft fill and a cool rim, made at startup so the lounge never freezes when you walk in."
+  ],
+  "tone": "dark",
+  "palette": [
+   {
+    "hex": "#4a3e30",
+    "name": "Weathered limestone"
+   },
+   {
+    "hex": "#56607a",
+    "name": "Slate spire"
+   },
+   {
+    "hex": "#c8963e",
+    "name": "Gilt finial"
+   },
+   {
+    "hex": "#b3201a",
+    "name": "Banner red"
+   },
+   {
+    "hex": "#ffd88a",
+    "name": "Window light"
+   }
+  ],
+  "type": [
+   "Blender",
+   "three.js"
+  ],
+  "theme": {
+   "bg": "#14110e",
+   "ink": "#f2eee6",
+   "soft": "#a59d8f",
+   "accent": "#c8963e",
+   "card": "#1d1915"
+  },
+  "imgs": [
+   {
+    "src": "m01.jpg",
+    "cap": "The castle in the lounge, lit like a sculpture."
+   },
+   {
+    "src": "m02.jpg",
+    "cap": "The keep: lit windows, red banners, the gate."
+   },
+   {
+    "src": "m03.jpg",
+    "cap": "Close in: every stone the same size, wrapped round every tower."
+   }
+  ],
+  "structure": [
+   {
+    "src": "s01.jpg",
+    "cap": "The blockout: 24 primitives, under 3,000 triangles, to find the silhouette."
+   },
+   {
+    "src": "s02.jpg",
+    "cap": "The rebuild in clay: battlements, windows, spires, the stepped base."
+   }
+  ],
+  "cat": "3D & Blender",
+  "structTitle": "From blockout to build"
  }
 ]

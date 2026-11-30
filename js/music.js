@@ -8,7 +8,7 @@
 const FADE_IN = 2.2, FADE_OUT = 1.6, VOL = .55;
 
 export function createMusic() {
-  let config = {}, enabled = false, place = 'rotunda', current = null;
+  let config = {}, enabled = false, place = 'rotunda', current = null, ducked = false;
   const players = {};                                     // id -> { audio, target, vol, title }
   const label = document.createElement('div'); label.id = 'now-playing'; document.body.append(label);
   fetch('assets/music/music.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(c => { config = c || {}; apply(); }).catch(() => {});
@@ -23,7 +23,7 @@ export function createMusic() {
     return players[id];
   }
   function apply() {
-    const want = enabled ? place : null, p0 = want && player(want);
+    const want = enabled && !ducked ? place : null, p0 = want && player(want);
     current = p0 && !p0.broken ? want : null;
     for (const [id, p] of Object.entries(players)) p.target = id === current ? VOL : 0;
     if (current) players[current].audio.play().catch(() => {});
@@ -46,5 +46,6 @@ export function createMusic() {
   return {
     setPlace(id) { place = id === 'exhibit' ? place : (id || 'rotunda'); apply(); },
     setEnabled(on) { enabled = !!on; apply(); },
+    setDuck(on) { if (ducked === !!on) return; ducked = !!on; apply(); },   // (2026-11-30) another song is playing (After Hours' screen): step aside
   };
 }

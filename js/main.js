@@ -58,7 +58,7 @@ rooms.forEach(r => {
   const go = () => (r.id === 'backroom' ? museum.goBackroom() : museum.goHall(r.id));
   g.addEventListener('click', go);
   g.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-  g.addEventListener('pointerenter', () => { cursor.set(true); cursor.label(r.id === 'backroom' ? '06 · Blender & 3D' : `${r.num} · ${r.title}`); });
+  g.addEventListener('pointerenter', () => { cursor.set(true); cursor.label(r.id === 'backroom' ? '06 · After Hours' : `${r.num} · ${r.title}`); });
   g.addEventListener('pointerleave', () => { cursor.set(false); cursor.label(''); });
 });
 const heartNode = el('g', { class: 'node heart', 'data-room': 'centerpiece', tabindex: 0, role: 'button', 'aria-label': 'CenterPiece' });
@@ -121,6 +121,7 @@ const ui = {
     ex.style.setProperty('left', (x0 - (vv.left - ev.left)) + 'px', 'important'); ex.style.setProperty('right', 'auto', 'important');
     c.style.setProperty('left', (x0 + wC + gap) + 'px', 'important'); c.style.setProperty('transform', 'none', 'important');
   },
+  duck(on) { music.setDuck?.(on); },
   tapWord() { return DEVICE.mobile ? 'tap' : 'click'; },
   entered() { if (ui._hinted) return; ui._hinted = true; ui._waiting = true; setTimeout(() => { if (ui._waiting) ui.guide(ui.walkHint(), 0); }, 1200); },
   walked() { ui._waiting = false; clearTimeout(ui._idle); if ($('#guide')?.textContent === ui.walkHint()) ui.guide(null); },
@@ -128,8 +129,8 @@ const ui = {
     ui._idle = setTimeout(() => { if (museum.paused || document.body.classList.contains('case-open')) return; ui._idleN = (ui._idleN || 0) + 1; ui.guide(ui.idleHint(), 4500); }, 10000); },
   // under the arrows: where Back and Next lead
   navLabels(prev, next, atEnd) {
-    const name = n => !n ? '' : n.kind === 'exhibit' ? (WORKS[n.work]?.title || '').split(':')[0] : n.kind === 'heart' ? 'CenterPiece' : n.kind === 'backroom' ? 'Blender & 3D'
-      : n.facing === 'backroom' ? 'Blender & 3D' : (HALLS.find(h => h.id === n.facing)?.title || 'Rotunda');
+    const name = n => !n ? '' : n.kind === 'exhibit' ? (WORKS[n.work]?.title || '').split(':')[0] : n.kind === 'heart' ? 'CenterPiece' : n.kind === 'backroom' ? 'After Hours'
+      : n.facing === 'backroom' ? 'After Hours' : (HALLS.find(h => h.id === n.facing)?.title || 'Rotunda');
     const L = $('#turn-left'), R = $('#turn-right'); if (!L || !R) return;
     L.classList.toggle('none', !prev); L.querySelector('.nl').textContent = prev ? 'Back' : ''; L.setAttribute('aria-label', prev ? 'Back to ' + name(prev) : 'Back');
     let nn = atEnd ? (museum.heartOpen ? 'Go in' : '') : name(next);
@@ -155,7 +156,7 @@ const ui = {
     svg.querySelectorAll('[data-room]').forEach(n => n.classList.toggle('here', n.dataset.room === place));
     $('#back').textContent = state === 'exhibit' ? '← Step back' : '← The Rotunda';
     if (state === 'rotunda') ui.onRotunda && ui.onRotunda();
-    if (state === 'backroom') { ui.once('desk', 'Everything on this desk is real. Pick it up and turn it around.', 900);
+    if (state === 'backroom') { ui.once('desk', DEVICE.mobile ? 'Sit back. Drag to look around the room.' : 'Sit back. Move the mouse to look around the room.', 900);
       if (museum.desk?.items?.some(it => !it.solid)) ui.once('ghosts', 'The faded pieces come alive once you\u2019ve seen their hall.', 6500); }
   },
   hover(text, on) { cursor.set(on); cursor.label(DEVICE.mobile ? '' : (text || '')); },   // (touch screens: no floating label under a finger)
@@ -209,7 +210,7 @@ const ui = {
     setTimeout(() => ui.dockLayout(), 0); setTimeout(() => ui.dockLayout(), 400);
     const w = WORKS[id];
     if (!w.book) ui.once('case', 'The full story, from first sketch to final piece, is in the case study.', 1800);
-    if (ws) { const t = w.title.split(':')[0]; if (ws.textContent !== t) { ws.classList.remove('on'); clearTimeout(ui._ws); ui._ws = setTimeout(() => { ws.textContent = t; ws.dataset.hall = hallOf(id) ? 'Hall ' + hallOf(id).num : ''; ws.classList.add('on'); }, ws.textContent ? 250 : 0); } else ws.classList.add('on'); }
+    if (ws) { const t = w.title.split(':')[0]; if (ws.textContent !== t) { ws.classList.remove('on'); clearTimeout(ui._ws); ui._ws = setTimeout(() => { ws.textContent = t; ws.dataset.hall = hallOf(id) ? 'Hall ' + hallOf(id).num : id === 'castle' ? 'After Hours' : ''; ws.classList.add('on'); }, ws.textContent ? 250 : 0); } else ws.classList.add('on'); }
     $('#ex-cat').textContent = w.cat; $('#ex-title').textContent = w.title; $('#ex-desc').textContent = w.desc;
     panel.style.setProperty('--c', w.color);
     $('#ex-hex').textContent = w.color.toUpperCase();

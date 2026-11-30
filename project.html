@@ -236,7 +236,7 @@ main img{cursor:zoom-in}
       </div>
     </section>
     <section class="sec wrap">
-      <div class="sec-h"><h2>Every side, flat</h2><p>${e(p.kind)}</p></div>
+      <div class="sec-h"><h2>${e(p.structTitle || 'Every side, flat')}</h2><p>${e(p.kind)}</p></div>
       <div class="sheet">${p.structure.map(im => `<figure>${img(im)}<figcaption class="cap">${e(im.cap)}</figcaption></figure>`).join('')}</div>
     </section>
     ${p.inuse?.length ? `<section class="sec wrap">
