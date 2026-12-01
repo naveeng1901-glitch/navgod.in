@@ -265,6 +265,8 @@ export class Museum {
     this.fog = this.scene.fog = new THREE.FogExp2('#e6e0d7', .008);
     this.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .05, 220);
     // HDR target, multisampled (anti-aliased) on strong GPUs
+    if (DEVICE.mobile) { const gl = r.getContext(), ok = r.capabilities.isWebGL2 && (r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float'));
+      this.Q.msaa = ok ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0) : 0; }   // (2026-12-02) phones/tablets: real 4x multisampling instead of FXAA. A phone's tile GPU does it almost for free, and FXAA softened the art and still let edges crawl (the flicker)
     const rt = new THREE.WebGLRenderTarget(innerWidth * this.pr, innerHeight * this.pr, { type: THREE.HalfFloatType, samples: this.Q.msaa });
     this.composer = new EffectComposer(r, rt);
     { const rp = new RenderPass(this.scene, this.camera), draw = rp.render.bind(rp), cut = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 7.7)];
@@ -295,7 +297,7 @@ export class Museum {
     // no multisampling (built-in graphics, phones): one cheap edge-smoothing pass at the end, or thin lines and wall joints crawl and flicker in the distance
     if (!this.Q.msaa) { this.fxaa = new ShaderPass(FXAAShader); this.composer.addPass(this.fxaa); this.fxaaSize(); }
     this.film = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: .022 }, uVig: { value: .28 }, uCA: { value: .003 } },
+      uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: DEVICE.mobile ? 0 : .022 }, uVig: { value: .28 }, uCA: { value: DEVICE.mobile ? 0 : .003 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime,uGrain,uVig,uCA; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
@@ -4564,14 +4566,13 @@ export class Museum {
     for (const r of this._sharpTex || []) { r.cancel = true; if (r.nt) { r.set(r.t); const nt = r.nt; setTimeout(() => nt.dispose(), 500); } }   // (disposed a moment later: never mid-frame)
     this._sharpObj = obj; this._sharpTex = [];
     if (!obj) return;
-    const u0 = obj.userData || {}, roots = [obj, u0.plinth, u0.frame, u0.obj, u0.book].filter(r => r && r.isObject3D), seen = new Set();
-    { const hall = this.halls?.[u0.hallId]?.group, c = obj.getWorldPosition(new THREE.Vector3()), q = new THREE.Vector3();   // and the pictures hanging right by it (Hall 01's big photos beside each plinth)
-      if (hall) hall.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => (m?.map || m?.uniforms?.uMap?.value)?.userData?.sharpSrc) && o.getWorldPosition(q).distanceTo(c) < 4.5) roots.push(o); }); }
+    const roots = this.sharpRoots(obj), seen = new Set();
+    if (DEVICE.mobile) { clearTimeout(this._pfT); this._pfT = setTimeout(() => this.prefetchNext(obj), 1200); }   // (phones: the next work's sharp pictures are fetched while you stand here, so they are sharp the moment you arrive)
     const slots = m => [['map', t => (m.map = t)], ['emissiveMap', t => (m.emissiveMap = t)]].filter(([k]) => m[k]).map(([k, set]) => [m[k], set])
       .concat(m.uniforms?.uMap?.value ? [[m.uniforms.uMap.value, t => (m.uniforms.uMap.value = t)]] : []);
     for (const r of roots) r.traverse(o => { for (const m of [].concat(o.material || [])) if (m) for (const [t, set] of slots(m)) {
       const src = t.userData?.sharpSrc || t.userData?.fullSrc; if (!src || seen.has(t)) continue; seen.add(t);
-      if (LIGHT && this._sharpTex.length >= 6) continue;   // (phones: the six pictures nearest the work, each decoded at 1536 px: sharp to read, and the same memory as three at 2048)
+      if (LIGHT && this._sharpTex.length >= (DEVICE.mobile ? 9 : 6)) continue;   // (phones: the six pictures nearest the work, each decoded at 1536 px: sharp to read, and the same memory as three at 2048)
       const rec = { t, set, nt: null, cancel: false }; this._sharpTex.push(rec);
       let L = this._sharpL || (this._sharpL = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }));
       if (LIGHT) { const i0 = t.image || t.mipmaps?.[0] || {}, w0 = i0.width || 0, h0 = i0.height || 0;   // (phones: decoded straight to 1536 px on its long side)
@@ -4583,6 +4584,21 @@ export class Museum {
       if (t.userData.sharpSrc) { DEVICE.raw = true; try { L.load(t.userData.sharpSrc, done, undefined, () => {}); } finally { DEVICE.raw = false; } }
       else loadFull(L, t.userData.fullSrc, done, () => {});
     } });
+  }
+  sharpRoots(obj) {   // the work and the pictures hanging right by it (Hall 01's big photos beside each plinth)
+    const u0 = obj.userData || {}, roots = [obj, u0.plinth, u0.frame, u0.obj, u0.book].filter(r => r && r.isObject3D);
+    const hall = this.halls?.[u0.hallId]?.group, c = obj.getWorldPosition(new THREE.Vector3()), q = new THREE.Vector3();
+    if (hall) hall.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => (m?.map || m?.uniforms?.uMap?.value)?.userData?.sharpSrc) && o.getWorldPosition(q).distanceTo(c) < 4.5) roots.push(o); });
+    return roots;
+  }
+  prefetchNext(obj) {   // (2026-12-02, phones) download only: into the browser cache, decoded and uploaded later by sharpen() at that stop
+    const N = this.journey?.nodes || [], i = N.findIndex(n => n.obj === obj); if (i < 0) return;
+    const done = this._pfDone || (this._pfDone = new Set()), urls = [];
+    for (const n of [N[i + 1], N[i + 2], N[i - 1]]) { if (!n?.obj || n.obj === obj) continue; let k = 0;
+      for (const r of this.sharpRoots(n.obj)) r.traverse(o => { for (const m of [].concat(o.material || [])) for (const t of [m?.map, m?.emissiveMap, m?.uniforms?.uMap?.value]) {
+        const u = t?.userData?.sharpSrc || t?.userData?.fullSrc; if (u && k < 9 && !done.has(u)) { done.add(u); urls.push(u); k++; } } }); }
+    const go = () => { const u = urls.shift(); if (!u) return; fetch(u, { priority: 'low' }).then(r => r.blob()).catch(() => {}).finally(go); };
+    go(); go();   // (two at a time, low priority: never in the way of anything the stop itself needs)
   }
   sharpUpload(nt, rec, set) {   // one sharp picture to the GPU per quiet moment
     // (2026-11-30) with its mip chain again: without it a 1536 px picture drawn smaller (walking away, a wall seen whole) shimmered on his phone. The GPU builds the chain in a few ms.
@@ -4807,7 +4823,8 @@ export class Museum {
     // at a work, keep a wider area sharp and drop the lens fringing, so lettering on a package stays crisp
     u.uR.value = on ? .44 : .34;
     if (this.film) { const f = this.film.uniforms, k = 1 - Math.exp(-dt * 3);
-      f.uCA.value += ((sharp ? 0 : on ? .0006 : .003) - f.uCA.value) * k; f.uGrain.value += ((sharp ? .006 : .022) - f.uGrain.value) * k; }
+      const m = DEVICE.mobile;   // (phones: no colour fringing and no moving grain: on a small, upscaled screen they read as blur and flicker)
+      f.uCA.value += ((sharp || m ? 0 : on ? .0006 : .003) - f.uCA.value) * k; f.uGrain.value += ((m ? 0 : sharp ? .006 : .022) - f.uGrain.value) * k; }
     this.focus.enabled = !this.noFocus && !this.ease && u.uAmt.value > .01;   // no blur pass at all unless you are at a work (or the GPU is struggling)
     if (this.nanPass) this.nanPass.enabled = this.bloom.enabled;   // the NaN clean-up only matters for the glow
   }
