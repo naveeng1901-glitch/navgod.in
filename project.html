@@ -152,7 +152,7 @@ main img{cursor:zoom-in}
 <main id="page"></main>
 <script>
 (async () => {
-  const data = await fetch('assets/case/projects.json').then(r => r.json());
+  const data = (await fetch('assets/case/projects.json').then(r => r.json())).filter(d => !d.hidden);
   const qs = new URLSearchParams(location.search), slug = qs.get('p') || data[0].slug;
   const EMBED = qs.has('embed') && window.parent !== window, keep = EMBED ? '&embed=1' : '';
   if (EMBED) {   // inside the museum: the top links close the case and return to the hall

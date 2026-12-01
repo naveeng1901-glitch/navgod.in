@@ -11,22 +11,31 @@ export function createMusic() {
   let config = {}, enabled = false, place = 'rotunda', current = null, ducked = false;
   const players = {};                                     // id -> { audio, target, vol, title }
   const label = document.createElement('div'); label.id = 'now-playing'; document.body.append(label);
-  fetch('assets/music/music.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(c => { config = c || {}; apply(); }).catch(() => {});
+  fetch('assets/music/music.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(c => { config = c || {}; for (const id in config) if (config[id].always) player(id); apply(); }).catch(() => {});   // the "always" songs load before entry, so they're ready on arrival
 
   function player(id) {
     const c = config[id]; if (!c || !c.file) return null;
     if (!players[id]) {
-      const a = new Audio(`assets/music/${c.file}`); a.loop = true; a.preload = 'auto'; a.volume = 0;
+      const start = +c.start || 0, a = new Audio(start ? undefined : `assets/music/${c.file}`); a.preload = 'auto'; a.volume = 0; a.loop = !start;
+      if (start) {   // the host can't jump inside a file (no range requests): load it whole, so 0:26 is reachable at once
+        const get = n => fetch(`assets/music/${c.file}`).then(r => r.ok ? r.blob() : Promise.reject()).then(b => { a.src = URL.createObjectURL(b); })
+          .catch(() => n < 4 ? setTimeout(() => get(n + 1), 1500 * (n + 1)) : (a.src = `assets/music/${c.file}`));   // a busy start can drop it: try again before giving up
+        get(0);
+        a.addEventListener('loadedmetadata', () => { if (a.currentTime < start) a.currentTime = start; if (current === id) a.play().catch(() => {}); });
+      }   // (2026-12-01, his ask) "start": seconds into the file where the song begins, and where it loops back to
+      if (start) a.addEventListener('ended', () => { a.currentTime = start; a.play().catch(() => {}); });
       a.addEventListener('error', () => { players[id].broken = true; apply(); });
-      players[id] = { audio: a, target: 0, vol: 0, title: c.title || '' };
+      players[id] = { audio: a, target: 0, vol: 0, title: c.title || '', start, always: !!c.always };
     }
     return players[id];
   }
   function apply() {
-    const want = enabled && !ducked ? place : null, p0 = want && player(want);
+    const want = !ducked && (enabled || config[place]?.always) ? place : null, p0 = want && player(want);   // "always": this hall's song plays even with the ♪ switch off
     current = p0 && !p0.broken ? want : null;
     for (const [id, p] of Object.entries(players)) p.target = id === current ? VOL : 0;
-    if (current) players[current].audio.play().catch(() => {});
+    if (current) { const p = players[current];
+      if (p.start && p.audio.paused && p.vol <= 0) p.audio.currentTime = p.start;   // each time you walk in, it begins again from its start point
+      if (p.audio.src) p.audio.play().catch(() => {}); }
     label.textContent = current ? `♪ ${players[current].title}` : '';
     label.classList.toggle('on', !!current);
   }

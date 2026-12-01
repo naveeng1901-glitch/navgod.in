@@ -789,7 +789,8 @@ export class Museum {
       { kz.updateMatrixWorld(true); const drop = [], keep = new THREE.Box3();   // (2026-11-30, his call) the bottle only: the box (the square part beside it) stays in Hall 01
         kz.traverse(o => { if (!o.isMesh) return; const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3()); if (sz.x > .105 && sz.z > .105) drop.push(o); else keep.union(b); });
         drop.forEach(o => o.parent.remove(o)); const c = keep.getCenter(new THREE.Vector3()); kz.children.forEach(ch => { ch.position.x -= c.x; ch.position.z -= c.z; }); } kz.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(mt => { if ('envMap' in mt) { mt.envMap = this.caseEnv; mt.envMapIntensity = 1.25; mt.needsUpdate = true; } }); }); } catch (e) { console.warn('[NavGod] kazaar', e); }
-    if (this.afterHours) furnishAfterHours(this, this.afterHours, kz).catch(e => console.warn('[NavGod] after hours', e));   // (not awaited: the furniture loads after Enter, long before anyone reaches the last room)
+    let mt = null; try { mt = await buildProduct('matches', this.renderer, 'trials/'); } catch (e) {}   // (2026-12-02) Misty Matches on the lounge table
+    if (this.afterHours) furnishAfterHours(this, this.afterHours, kz, mt).catch(e => console.warn('[NavGod] after hours', e));   // (not awaited: the furniture loads after Enter, long before anyone reaches the last room)
     this.deskReady = true;
   }
 
@@ -1734,7 +1735,7 @@ export class Museum {
 
     const hall = this.halls[h.id] = { def: h, group: g, L, W, a, exhibits: [] };
     if (h.stage === 'press' && artIn(h.id)) (this._pending ||= []).push(() => { if (!hall.pressProps) { hall.pressProps = true; this.pressProps(hall); this._pending.push(() => this.mergeStatic(hall)); } });   // the room first, on its own frame
-    if (h.id === 'packaging' && artIn(h.id)) { const P = h.works.map((id, i) => ({ id, side: i % 2 ? 1 : -1, z: -L / 2 + 6.2 + Math.floor(i / 2) * 6.4 })), q = (this._pending ||= []);   // Hall 01: the dieline studio
+    if (h.id === 'packaging' && artIn(h.id)) { const P = h.works.map((id, i) => ({ id, side: i % 2 ? 1 : -1, z: -L / 2 + 6.2 + Math.floor(i / 2) * 6.4 })).filter(p => !WORKS[p.id]?.hidden), q = (this._pending ||= []);   // Hall 01: the dieline studio
       q.push(...studioSteps(this, hall, HALL_H, P).map(f => () => f()), () => this.mergeStatic(hall)); }
     if (h.id === 'identity' && artIn(h.id)) { const q = (this._pending ||= []); q.push(...identitySteps(this, hall, HALL_H).map(f => () => f()), () => this.mergeStatic(hall)); identityStops(this, hall); }   // Hall 02: festival lot | quiet study, split down the middle
     if (h.id === 'redesign' && artIn(h.id)) { const q = (this._pending ||= []); q.push(...bankSteps(this, hall, HALL_H).map(f => () => f()), () => this.mergeStatic(hall)); bankStops(this, hall); }   // Hall 05: the marble bank hall, in short steps; two more stops on its walk
@@ -2752,6 +2753,7 @@ export class Museum {
     glass.position.y = 1.62; p.add(glass);
     const gEdge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(.96, 1, .96)), new THREE.LineBasicMaterial({ color: '#fff4e8', transparent: true, opacity: .09 }));
     gEdge.position.y = 1.62; p.add(gEdge);
+    if (work.hidden) return;   // (a hidden work: the empty plinth and its glass, waiting for the next product; nothing to stop at)
     // the design itself, as a print standing at the back of the vitrine
     const tex = this.artTexture(id, work);
     const [pw, ph] = this.fit(work.aspect || 1, .82, .82);
@@ -2830,6 +2832,12 @@ export class Museum {
       this.prepAdd(rooms.length - mine.length);
       for (let k = 0; k < 200 && this.nearCut; k++) await new Promise(res => setTimeout(res, 100));   // (not during the descent: that is the cut variant)
       for (const g of rooms) { await this.compileQuiet(g); this.prepTick(); await new Promise(res => setTimeout(res, 60)); }
+      // (2026-12-01) compiling can't make the shadow-pass shaders: one small draw of After Hours with its shadows, still behind the loader (arriving built them: a 230 ms frame on the low tier)
+      if (!this.entered && r.shadowMap.enabled) try {
+        const bn = J.nodes.find(n => n.place === 'backroom' && n.hold) || J.nodes.find(n => n.place === 'backroom'), gs = [this.backroom?.group, this.desk?.group, this.castle].filter(Boolean), was = gs.map(g => g.visible);
+        gs.forEach(g => (g.visible = true)); if (bn) { cam.position.copy(bn.pos); cam.lookAt(bn.look); cam.updateMatrixWorld(); }
+        draw(); gs.forEach((g, i) => (g.visible = was[i]));
+      } catch (e) {}
     } else for (const n of mine) {
       try { cam.position.copy(n.pos); cam.lookAt(n.look); cam.updateMatrixWorld(); draw(); } catch (e) {}
       this.prepTick(); await new Promise(res => setTimeout(res, 40));
@@ -3451,7 +3459,7 @@ export class Museum {
       add(new THREE.Vector3(0, EYE, z0 - 6.6), new THREE.Vector3(0, 2.4, z0 + 4), 'backroom', 'backroom');                                   // through the door
       add(new THREE.Vector3(1.6, 1.85, z0 - 4.4), new THREE.Vector3(7.2, 1.1, z0 - 5.0), 'backroom', 'backroom');                            // passing the DJ corner (no stop)
       add(new THREE.Vector3(1.2, 2.3, cz - 4.6), new THREE.Vector3(5.4, 2.1, cz), 'backroom', 'backroom', { hold: true, zoom: 50, sign: 'castle' });       // the castle (its name and its case study, like a work)
-      add(new THREE.Vector3(0, 1.12, 24.95), new THREE.Vector3(0, 1.3, 30.7), 'backroom', 'backroom', { hold: true, zoom: 76, seat: true });  // sitting on the sofa: the screen, the bar to the right, the decks to the left
+      add(new THREE.Vector3(0, 1.2, 24.95), new THREE.Vector3(0, .95, 29.6), 'backroom', 'backroom', { hold: true, zoom: 76, seat: true });   // (2026-12-02: looking a little down over the table)  // sitting on the sofa: the screen, the bar to the right, the decks to the left
       add(new THREE.Vector3(0, EYE, z0 - 2.8), new THREE.Vector3(0, EYE, z0 - 12), 'backroom', 'backroom');                                        // turn round, back toward the door at eye height
       add(new THREE.Vector3(0, EYE, z0 - 6.4), new THREE.Vector3(0, EYE * .95, z0 - 14), 'move', 'rotunda');                                        // out through the door (never through the ceiling)
       inner(this.backroom.a, new THREE.Vector3(0, 2.6, 0)); }

@@ -8,7 +8,7 @@ export const WORKS = {
   castle:    { title: 'The Castle', hook: 'Modelled and lit in Blender', cat: '3D · Blender', color: '#c8963e', aspect: 1, n: 1, case: 'castle', desc: 'A storybook castle, modelled, textured and lit in Blender.' },
   kazaar:    { title: 'Kazaar', hook: 'A monsoon gin from Assam',                   cat: 'Packaging · Branding', color: '#c9a04a', aspect: 1.376, n: 4, case: 'kazaar', desc: 'A monsoon gin distilled in Assam, pulling from Kaziranga\'s rain, rhinos and botanicals: earthy, wild and a little mysterious.' },
   cheese:    { title: 'Eleftheria', hook: 'Break the word, share the wheel',              cat: 'Packaging',            color: '#e8c95a', aspect: 1.965, n: 10, case: 'eleftheria', desc: 'Break the word, share the wheel. Six wedge cartons spell C-H-E-E-S-E; pull one out and the sticker stays in the centre.' },
-  donuts:    { title: 'Donut Protocol', hook: 'Don\u2019t open. Okay fine\u2026 open.',           cat: 'Packaging',            color: '#e3a23b', aspect: .903, n: 6, case: 'donut', desc: '"Don\'t open. Okay fine… open." A donut box with a sense of humour.' },
+  donuts:    { title: 'Donut Protocol', hook: 'Don\u2019t open. Okay fine\u2026 open.',           cat: 'Packaging',            color: '#e3a23b', aspect: .903, n: 6, case: 'donut', hidden: true,   /* (2026-12-02, his call) off for now: an empty plinth in Hall 01, no stop, no case study; another product takes the spot in a few days */ desc: '"Don\'t open. Okay fine… open." A donut box with a sense of humour.' },
   misty:     { title: 'Misty Matches', hook: 'One strike, a pattern per box',            cat: 'Packaging',            color: '#d81b60', aspect: 1.412, n: 2, case: 'misty', desc: 'One strike, a pattern per box. A 70s-disco matchbox series in neon pink on black: collect the set.' },
   playable:  { title: 'Playable', hook: 'Made to be played in',        cat: 'Packaging',            color: '#a41e22', aspect: .922, n: 4, case: 'playable', desc: 'Made to be played in. The tee ships in a kraft box cut as its own hanger: hang it, carry it, play in it.' },
   brain:     { title: 'Brain 2.0', hook: 'Archives for the future',                cat: 'Brand Identity',       color: '#b9a493', aspect: 1.777, n: 10, case: 'brain', wall: { bg: '#5e4a3a', edge: '#efe7da', logo: ['logo.png', 2.606, 4.4, .8], pieces: [['01.jpg', 1.777, 0, 0, 3.95], ['02.jpg', .667, -2.935, 0, 1.48], ['04.jpg', .8, 2.645, .549, .9], ['03.jpg', 1, 2.645, -.6615, .9]] }, desc: 'Archives for the future. A calm brand for a tool that remembers what matters, because brains forget and systems don\'t.' },
@@ -41,7 +41,7 @@ export const BACKROOM = { id: 'backroom', k: 0, num: 'BR', title: 'After Hours' 
 export const N_ROOMS = HALLS.length + 1; // arches around the rotunda
 
 // the guided tour walks this order
-export const ORDER = HALLS.flatMap(h => h.works);
+export const ORDER = HALLS.flatMap(h => h.works).filter(id => !WORKS[id]?.hidden);   // (hidden works keep their place in the hall, but are not walked to or listed)
 export const hallOf = id => HALLS.find(h => h.works.includes(id));
 export const coverOf = id => WORKS[id]?.case ? `assets/case/${WORKS[id].case}/m01.jpg` : `assets/projects/${id}/cover.jpg`;
 export const caseOf = id => WORKS[id]?.case ? `project.html?p=${WORKS[id].case}` : null;

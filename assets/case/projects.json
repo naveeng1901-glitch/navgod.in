@@ -425,6 +425,7 @@
  },
  {
   "slug": "donut",
+  "hidden": true,
   "title": "Donut Protocol",
   "sub": "Observe donut",
   "year": "2025",

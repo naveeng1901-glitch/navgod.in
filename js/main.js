@@ -24,8 +24,9 @@ const cursor = createCursor(creature);
 const sound = createSound();
 // one song per hall (assets/music/music.json): follows the place and the ♪ switch
 const music = createMusic();
+let onPlace = () => {};   // set below: Hall 05's records follow the room
 { const sp = sound.setPlace, st = sound.set;
-  sound.setPlace = id => { sp(id); music.setPlace(id); };
+  sound.setPlace = id => { sp(id); music.setPlace(id); onPlace(id); };
   sound.set = async v => { const r = await st(v); music.setEnabled(sound.on); return r; };
   music.setEnabled(sound.on); }
 
@@ -190,8 +191,7 @@ const ui = {
     if (on) { const rp = museum.recordPlayer, row = el.querySelector('.rec-row');
       if (rp && !row.children.length) rp.records.forEach((r, k) => { const b = document.createElement('button'); b.type = 'button'; b.title = `${r.title} · ${r.artist}`; b.setAttribute('aria-label', `Play ${r.title} by ${r.artist}`);
         b.innerHTML = `<img src="assets/wall/albums/sleeve_${r.file}.jpg" alt="">`; b.addEventListener('click', () => rp.play(k)); hoverable(b); row.append(b); });
-      paintRecords(); if (rp && sound.on) startSong(rp.records[rp.k]); }   // (arriving plays the current record only with sound on; picking one always plays it)
-    else stopSong();
+      paintRecords(); }   // (2026-12-01) the record already plays from the moment you enter Hall 05; here you just pick another
   },
   pages(st) {   // at a book in Hall 04: turn by hand (the scroll walks on to the next design)
     const el = $('#ex-pages'); if (!el) return;
@@ -462,7 +462,7 @@ function buildIndex() {
     if (extra) cards.append(extra);
     grid.append(s);
   };
-  HALLS.forEach(h => section(h.num, h.title, h.works));
+  HALLS.forEach(h => section(h.num, h.title, h.works.filter(id => !WORKS[id]?.hidden)));
   const heart = document.createElement('button'); heart.type = 'button'; heart.className = 'card heart';
   heart.innerHTML = `<span class="thumb"><img loading="lazy" alt="" src="assets/centerpiece/gate.jpg"><i class="play">♥</i></span><b>CenterPiece</b><small>Handmade works · enter the heart</small>`;
   heart.addEventListener('click', () => { closeIndex(); museum.paused = false; museum.enterHeart(); }); hoverable(heart);
@@ -510,10 +510,16 @@ $('#ex-next').addEventListener('click', () => museum.journeyStep(1, true));
 $('#ex-prev').addEventListener('click', () => museum.journeyStep(-1, true));
 $('#pg-prev').addEventListener('click', () => museum.atBook?.turn(-1));
 // Hall 05's turntable: the picked record's song plays (once a song file is added in bank-hall.js RECORDS), only with sound on, the music paused under it
-let song = null;
+let song = null, songHall = null;
+const SONG_HALL = 'redesign';   // (2026-12-01, his ask) the records play from entering Hall 05 until you leave it, sound switch on or off
+onPlace = id => { if (id === 'exhibit') return; songHall = id;
+  if (id === SONG_HALL) { if (!song && museum.recordPlayer) startSong(museum.recordPlayer.records[museum.recordPlayer.k]); }
+  else stopSong(); };
 function paintRecords() { const k = museum.recordPlayer?.k ?? 0; document.querySelectorAll('#ex-records button').forEach((b, i) => b.setAttribute('aria-pressed', i === k)); }
-function stopSong() { if (song) { song.pause(); song = null; music.setEnabled(sound.on); } }
-function startSong(r) { stopSong(); if (r?.song && museum.atPlayer) { song = new Audio(r.song); song.preload = 'auto'; song.loop = true; song.volume = .85; music.setEnabled(false); song.play().catch(() => {}); } }   // (2026-11-29, his ask) the record plays even with the museum's sound off: picking one is asking for it
+function stopSong() { if (song) { const a = song; song = null; const t0 = performance.now(), v0 = a.volume;   // a short fade, not a hard cut
+  (function fade() { const k = Math.min(1, (performance.now() - t0) / 900); a.volume = v0 * (1 - k); if (k < 1) requestAnimationFrame(fade); else a.pause(); })();
+  music.setEnabled(sound.on); } }
+function startSong(r) { stopSong(); if (r?.song && songHall === SONG_HALL) { song = new Audio(r.song); song.preload = 'auto'; song.loop = true; song.volume = .85; music.setEnabled(false); song.play().catch(() => {}); } }   // (2026-11-29, his ask) the record plays even with the museum's sound off: picking one is asking for it
 addEventListener('navgod-record', e => { paintRecords(); startSong(e.detail); });
 $('#pg-next').addEventListener('click', () => { const st = museum.atBook; if (st && !st.turn(1)) openWork(st.id); });
 
