@@ -176,7 +176,7 @@ export function createEye(canvas, opts = {}) {
   const onMove = e => { S.mouse = [e.clientX, e.clientY]; S.lastMove = performance.now(); };
   const overEye = (cx, cy) => Math.hypot(cx - S.eyeCss.x, cy - S.eyeCss.y) < S.eyeCss.r * 1.05;
   const onDown = e => {
-    S.click = [e.clientX * S.dpr, S.H - e.clientY * S.dpr]; S.clickT = performance.now();
+    /* (2026-12-10, his call) no red ring on a click: the butterflies lifting off are the wave */
     if (overEye(e.clientX, e.clientY)) { enter(); return; }
     // startled: a quick blink and the pupil snaps small, then looks at where you clicked
     S.flinch = performance.now(); S.dil = .14; S.dilT = .14; setTimeout(() => { S.dilT = .3; }, 450);

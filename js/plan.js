@@ -54,3 +54,52 @@ export function paintPlan(ctx, size, { color = '#c8261b', line = 2, inner = .8 }
   ctx.lineWidth = line * 1.15 / s; poly(heartPath());
   ctx.restore();
 }
+
+/* (2026-12-09, his call) THE EXACT PLAN: the museum as it is really built (world.js), walls and doorways only.
+   Same units as above (the Rotunda's radius = 100), screen axes = the museum seen from straight above when you fall in
+   (u = world x, v = world z): so it lies exactly on the 3D view in the closing credits.
+   rooms: in walking order (halls 01-05, After Hours), then the Rotunda; each { id, walls: [polylines], fill: polygon, c: centre, rad } */
+const M_R = 15, M_R0 = M_R - .3, M_HALL_W = 9, M_ARCH_W = 5, M_BR = 16, M_S = RC / M_R;
+const hallLenM = n => Math.max(16, 8 + n * 3.2);
+// each work's spot [room, u, v, plinth?] (from the live museum, 2026-12-09; duplicates of one work's views merged)
+const DETAIL_PTS = [
+  ['packaging', 112.7, 83.5, 1], ['packaging', 128.7, 55.8, 1], ['packaging', 149.6, 104.9, 1], ['packaging', 186.6, 126.2, 1], ['packaging', 202.6, 98.5, 1],
+  ['identity', 126.5, -39.4], ['identity', 131.1, -75.7], ['identity', 100.9, -91.8],
+  ['editorial', -97.3, -86.2], ['editorial', -123.3, -41.1], ['editorial', -146.3, -114.6], ['editorial', -172.4, -69.4],
+  ['redesign', -139.4, 46.9], ['redesign', -131.1, 75.7], ['redesign', -141.2, 115.1],
+];
+export function buildExactPlan() {
+  const N = HALLS.length + 1, STEP = Math.PI * 2 / N;
+  const at = (a, d, l) => [(Math.sin(a) * d + Math.cos(a) * l) * M_S, (Math.cos(a) * d - Math.sin(a) * l) * M_S];   // d along the room's axis, l across it
+  const onWall = (a, l) => at(a, Math.sqrt(M_R * M_R - l * l), l);
+  const arc = (a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => { const t = a0 + (a1 - a0) * i / n; return [Math.sin(t) * M_R * M_S, Math.cos(t) * M_R * M_S]; });
+  const defs = [...HALLS].sort((x, y) => x.k - y.k).map(h => ({ id: h.id, k: h.k, L: hallLenM(h.works.length), W: M_HALL_W }))
+    .concat([{ id: 'backroom', k: BACKROOM.k, L: M_BR, W: M_BR }]);
+  const rooms = defs.map(r => {
+    const a = r.k * STEP, w = r.W / 2, far = M_R0 + r.L, gw = Math.asin(w / M_R);
+    const outline = [onWall(a, -w), at(a, far, -w), at(a, far, w), onWall(a, w)];
+    const back = arc(a - gw, a + gw, 10);   // (closing the fill along the Rotunda's wall: the room is what lies outside it)
+    const fill = outline.concat(back.reverse().map(p => p));
+    return { id: r.id, k: r.k, walls: [outline], fill, c: at(a, M_R0 + r.L / 2, 0), rad: Math.hypot(r.L, r.W) / 2 * M_S };
+  });
+  // the Rotunda's wall: a circle broken by the six doorways, each with its two jambs (the thickness of the arch)
+  const ga = Math.asin(M_ARCH_W / 2 / M_R), rot = [], J = .9;
+  for (let k = 0; k < N; k++) {
+    const a = k * STEP; rot.push(arc(a + ga, a + STEP - ga, 18));
+    for (const s of [-1, 1]) { const l = s * M_ARCH_W / 2, p = onWall(a, l); rot.push([p, at(a, Math.sqrt(M_R * M_R - l * l) + J, l)]); }
+  }
+  rooms.push({ id: 'rotunda', k: -1, walls: rot, fill: arc(0, Math.PI * 2, 72), c: [0, 0], rad: RC });
+  // (2026-12-09, his ask: more detail) what stands in each room, at its real place (read from the built museum, plan units)
+  const sq = ([cx, cy], s, a = 0) => { const c = Math.cos(a), si = Math.sin(a), h = s / 2; return [[-h, -h], [h, -h], [h, h], [-h, h], [-h, -h]].map(([x, y]) => [cx + x * c - y * si, cy + x * si + y * c]); };
+  const box = ([cx, cy], w, h) => [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2], [cx - w / 2, cy - h / 2]];
+  const ring = ([cx, cy], r, n = 28) => Array.from({ length: n + 1 }, (_, i) => [cx + Math.cos(i / n * 6.283) * r, cy + Math.sin(i / n * 6.283) * r]);
+  const A1 = -1 * STEP;   // Hall 01's plinths turn with its hall
+  const detail = { packaging: [], identity: [], campaigns: [], editorial: [], redesign: [], backroom: [], rotunda: [] };
+  for (const [room, x, y, plinth] of DETAIL_PTS) detail[room].push(plinth ? sq([x, y], 14, A1) : ring([x, y], 3.2, 10));
+  detail.campaigns.push([[0, -132], [0, -214]]);                                         // Ryndia's runway
+  detail.backroom.push(ring([36, 186.7], 10, 24), box([-20, 151.3], 24, 11), box([0, 172], 36, 9));   // the castle, the desk, the sofa
+  detail.rotunda.push(ring([0, 0], 3.4 * M_S, 40), ring([0, 0], 2.4 * M_S, 40));       // CenterPiece: its dais and its ring
+  rooms.forEach(r => { r.detail = detail[r.id] || []; });
+  let extent = 0; rooms.forEach(r => r.walls.forEach(p => p.forEach(([u, v]) => { extent = Math.max(extent, Math.hypot(u, v)); })));
+  return { rooms, extent };
+}

@@ -885,3 +885,96 @@ html[data-device=phone] .turn .nl{display:none!important}
 #map .map-cap{font:700 clamp(13px,1vw,15px)/1.2 var(--sans)!important;margin-top:6px;display:block}   /* same as Back / Next (his call) */
 /* laptops (2026-11-30, his call): the caption line sits under the bottom row, below case study */
 html:not([data-device=phone]) #guide,html:not([data-device=phone]) body[data-state="exhibit"] #guide{bottom:max(10px,calc(var(--row) - 21px - 36px))!important}
+
+/* (2026-12-06) About is off while the text is rewritten: the labels stay, no hover invite, no click */
+#about-btn.soon,#intro-about.soon{cursor:default}
+#about-btn.soon:hover{color:rgba(17,17,17,.5)}
+#intro-about.soon:hover{color:var(--bone,#111);border-color:rgba(17,17,17,.22);background:rgba(17,17,17,.03)}
+
+/* ===== the closing credits after CenterPiece (2026-12-06): the halls go dark, his name signs itself in red ink ===== */
+#credits{position:fixed;inset:0;z-index:30;display:grid;place-content:center;justify-items:center;gap:0;text-align:center;pointer-events:none;
+  background:radial-gradient(ellipse 60% 48% at 50% 52%,rgba(8,4,3,.42),rgba(8,4,3,0) 72%);opacity:0;transition:opacity 1.2s ease}
+#credits.on{opacity:1}#credits.out{opacity:0;transition-duration:.8s}
+#credits .cr-k{margin:0 0 1.1em;font:600 10px/1 var(--sans);letter-spacing:.32em;text-transform:uppercase;color:rgba(239,230,214,.72);text-shadow:0 0 2px #000,0 0 14px rgba(0,0,0,.8)}
+#credits .cr-roll{list-style:none;margin:0;padding:0;height:1.4em;position:relative;width:min(80vw,34em);font:italic 500 clamp(22px,2.2vw,32px)/1.4 var(--bodoni);color:#efe6d6;text-shadow:0 0 2px #000,0 0 16px rgba(0,0,0,.85)}
+#credits .cr-roll li{position:absolute;inset:0;opacity:0;transform:translateY(.5em);transition:opacity .7s ease,transform .9s cubic-bezier(.2,.7,.2,1)}
+#credits .cr-roll li.on{opacity:1;transform:none}#credits .cr-roll li.gone{opacity:0;transform:translateY(-.6em)}
+#credits.signing .cr-roll,#credits.signing .cr-k{opacity:0;transition:opacity .6s}
+#credits .cr-sign{display:block;width:min(92vw,980px);height:auto;margin-top:-1.6em;overflow:visible}
+#credits .cr-sign text{font:italic 500 112px var(--bodoni);fill:var(--red-hot);stroke:var(--red-hot);stroke-width:.6;paint-order:stroke;filter:drop-shadow(0 0 10px rgba(212,40,29,.45))}
+#credits .cr-thanks{margin:.2em 0 0;font:500 clamp(14px,1.05vw,16px)/1.35 var(--sans);color:#efe6d6;text-shadow:0 0 2px #000,0 0 14px rgba(0,0,0,.85);opacity:0;transform:translateY(6px);transition:opacity .8s ease .2s,transform .8s ease .2s}
+#credits .cr-act{display:flex;gap:14px;margin-top:1.6em;opacity:0;transform:translateY(6px);transition:opacity .8s ease .7s,transform .8s ease .7s}
+#credits.signed .cr-thanks,#credits.signed .cr-act{opacity:1;transform:none}
+#credits.signed .cr-act{pointer-events:auto}
+#credits .cr-act button{padding:.85em 1.6em;border-radius:999px;font:500 14px/1 var(--sans);transition:background .3s,border-color .3s,color .3s}
+#credits .cr-hi{background:var(--red-hot);color:#fff;border:1px solid var(--red-hot)}#credits .cr-hi:hover{background:#b81f15}
+#credits .cr-stay{background:rgba(8,4,3,.35);color:#efe6d6;border:1px solid rgba(239,230,214,.4)}#credits .cr-stay:hover{border-color:#efe6d6}
+body.credits #guide,body.credits #work-sign,body.credits .turn{opacity:0!important;pointer-events:none!important;transition:opacity .6s}
+html[data-device=phone] #credits .cr-sign{width:96vw;margin-top:-.8em}
+html[data-device=phone] #credits .cr-act{flex-direction:column;align-items:center}
+@media (prefers-reduced-motion:reduce){#credits .cr-roll li{transform:none}}
+body.credits #cursor-tag{opacity:0!important}
+#credits .cr-roll li.gone{transition:opacity .35s ease,transform .5s ease}
+#credits .cr-sign text{filter:drop-shadow(0 0 3px rgba(0,0,0,.7)) drop-shadow(0 0 14px rgba(212,40,29,.4))}
+body.credits .turn.none,body.in-museum.credits .turn{opacity:0!important;pointer-events:none!important}
+/* (2026-12-08) the signature in the opening screen's lettering (swarmword.js: 900 Fraunces, lowercase) */
+#credits .cr-sign text{font:900 94px Fraunces,Georgia,serif!important;font-style:normal!important;letter-spacing:-.01em;stroke-width:.4}
+#credits{background:radial-gradient(ellipse 62% 50% at 50% 50%,rgba(4,2,2,.5),rgba(4,2,2,0) 75%)}
+/* (2026-12-08, his correction) the name as on the opening screen's credit line: Hanken Grotesk, lowercase, red */
+#credits .cr-sign text{font:600 104px var(--sans)!important;letter-spacing:-.02em;stroke-width:.3}
+/* (2026-12-08) the name in white */
+#credits .cr-sign text{fill:#fff!important;stroke:#fff!important;filter:drop-shadow(0 0 3px rgba(0,0,0,.75)) drop-shadow(0 0 18px rgba(0,0,0,.6))!important}
+/* (2026-12-08) the name turns to butterflies and becomes navgod (the opening screen's swarm), over the dark museum */
+#credits .cr-swarm{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
+#credits.swarming{pointer-events:auto}
+#credits.swarming .cr-sign text{opacity:0;transition:opacity .9s ease}
+#credits .cr-sign text{filter:none!important;text-shadow:none}
+
+/* (2026-12-09) at the last stop, facing the open heart: the same pill as "Enter the museum", so going in is one obvious click */
+#cp-enter{position:fixed;left:50%;bottom:calc(9vh + 34px);z-index:12;transform:translateX(-50%) translateY(10px);opacity:0;pointer-events:none;
+  padding:.9em 1.8em;border:1px solid rgba(200,38,27,.6);border-radius:999px;background:rgba(236,232,226,.86);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  font:500 12px var(--sans);letter-spacing:.02em;text-transform:lowercase;color:var(--bone);cursor:pointer;
+  transition:opacity .6s ease,transform .6s var(--spring,cubic-bezier(.2,.8,.2,1)),background .3s,border-color .3s}
+#cp-enter span{display:inline-block;margin-left:.6em;transition:transform .3s}
+body.at-heart #cp-enter{opacity:1;pointer-events:auto;transform:translateX(-50%)}
+body.at-heart #cp-enter:hover{background:rgba(236,232,226,.96);border-color:var(--red-hot);transform:translateX(-50%) translateY(-2px) scale(1.04)}
+body.at-heart #cp-enter:hover span{transform:translateX(4px)}
+body.at-heart #cp-enter:active{transform:translateX(-50%) scale(.95)}
+body.credits #cp-enter,body.case-open #cp-enter{opacity:0!important;pointer-events:none!important}
+html[data-device=phone] #cp-enter{bottom:calc(9vh + 92px)}
+
+/* (2026-12-09) Back to CenterPiece, between Say hi and Keep looking: the outline pill, a touch warmer */
+#credits .cr-cp{background:rgba(8,4,3,.35);color:#efe6d6;border:1px solid rgba(200,38,27,.7)}#credits .cr-cp:hover{border-color:#e0382b;background:rgba(200,38,27,.18)}
+
+/* (2026-12-09) facing / entering CenterPiece: everything but the ring sinks into the dark */
+#loom-focus{position:fixed;inset:0;z-index:5;pointer-events:none;display:none;
+  background:radial-gradient(circle at var(--x) var(--y),rgba(5,3,2,0) var(--r),rgba(5,3,2,.84) calc(var(--r) * 1.25),rgba(5,3,2,.94) calc(var(--r) * 2.4))}
+#loom-focus.blur{-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);
+  -webkit-mask-image:radial-gradient(circle at var(--x) var(--y),transparent var(--r),#000 calc(var(--r) * 1.12));mask-image:radial-gradient(circle at var(--x) var(--y),transparent var(--r),#000 calc(var(--r) * 1.12))}
+/* (2026-12-09) the credits are a film: the HUD steps out until they end; the closing line sits above the plan */
+body.credits #about-btn,body.credits #compass,body.credits #map,body.credits #dock-contact,body.credits #mood{opacity:0!important;pointer-events:none!important;transition:opacity .8s}
+#credits .cr-k{position:fixed;left:0;right:0;top:max(28px,5vh);margin:0}
+/* (2026-12-09) the map: the exact plan, as the loader draws it */
+#map{width:clamp(130px,11vw,170px)!important}
+#map .fp-rot-fill{fill:rgba(236,232,226,.35)}
+#map .fp-rot,#map .fp-wall{fill:none;stroke:var(--h-ink);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+#map .fp-room{fill:rgba(236,232,226,.35)!important;stroke:none!important}
+#map .fp-in{fill:none;stroke:var(--h-ink);stroke-width:.7;opacity:.75;pointer-events:none}
+#map .node .fp-n{font:700 11px var(--sans)!important;paint-order:stroke;stroke:rgba(236,232,226,.8);stroke-width:2.5px}
+#map .node:hover .fp-room,#map .node:focus-visible .fp-room{fill:rgba(200,38,27,.28)!important}
+#map .node.here .fp-room,#map .fp-room.here{fill:var(--red)!important}
+#map .node.here .fp-in{stroke:#fff}
+#map .node.here .fp-n{fill:#fff;stroke:var(--red)}
+#map .you{r:2.4px;fill:var(--red-hot)!important;stroke:#fff;stroke-width:1}
+html[data-device=phone] #map{width:110px!important}
+/* (2026-12-09) the map is the picture of the museum from above: the drawn plan becomes invisible hit areas, a red outline marks where you are */
+#map .fp-pic{pointer-events:none;filter:drop-shadow(0 2px 6px rgba(20,17,16,.25))}
+#map .fp-rot-fill,#map .fp-rot,#map .fp-wall,#map .fp-in{display:none}
+#map .fp-room{fill:rgba(0,0,0,0)!important;stroke:transparent!important;stroke-width:3!important;transition:fill .25s,stroke .25s}
+#map .node:hover .fp-room,#map .node:focus-visible .fp-room{fill:rgba(200,38,27,.22)!important;stroke:rgba(200,38,27,.8)!important}
+#map .node.here .fp-room,#map .fp-room.here{fill:rgba(200,38,27,.18)!important;stroke:var(--red)!important}
+#map .node .fp-n{fill:#fff!important;stroke:rgba(20,17,16,.75)!important;stroke-width:3px!important;font-size:12px!important}
+#map .node.here .fp-n{fill:#fff!important;stroke:var(--red)!important}
+#map .heart circle{opacity:0}
+/* (2026-12-10) coming down into the museum: no HUD until you land in the Rotunda */
+body.descending :is(#logo,#map,#where,#mood,#controls,#turn-left,#turn-right,#about-btn,#compass,#dock-contact,#work-sign,#arch-card,#guide,#cp-enter){opacity:0!important;pointer-events:none!important;transition:opacity .6s ease!important}

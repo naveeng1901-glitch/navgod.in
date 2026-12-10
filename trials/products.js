@@ -60,25 +60,44 @@ async function cheese(base, open = false) {
   // the cream sticker seals the centre and stays there when a slice is pulled away.
   const R = .08, HT = .05, C = `${base}cheese/v3_`;
   const [topT, baseT, front, back, sideT, inner, sticker] = await Promise.all(['lid_nobadge', 'base', 'wall_cheese', 'wall_back', 'wall_side', 'wedge_inner_4_E', 'sticker'].map(n => tex(C + n + '.png')));
-  const g = new THREE.Group(), yel = plain('#fae284', { roughness: .6, side: THREE.DoubleSide });
+  const g = new THREE.Group(), yel = plain('#f1dc98', { roughness: .85, side: THREE.DoubleSide });
   const UV = (x, z) => [(x + R) / (2 * R), 1 - (z + R * .866) / (R * 1.732)];
   const outerFace = { 3: front, 0: back };
   const tri = (P, y, map, flip) => {
     const geo = new THREE.BufferGeometry(), pos = [], uv = []; const pts = flip ? [P[0], P[2], P[1]] : P;
     for (const [x, z] of pts) { pos.push(x, y, z); uv.push(...UV(x, z)); }
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
-    return new THREE.Mesh(geo, card(map, { side: THREE.DoubleSide }));
+    return new THREE.Mesh(geo, card(map, { side: THREE.DoubleSide, roughness: .88 }));   // (matte board: the tops were catching the case light as a white glare)
   };
   // a cheese texture for what's inside: pale butter paste with a few eyes
+  // (2026-12-10, his note: make the cheese better) a real semi-hard paste: warm ivory-gold with a soft grain, round eyes with a shadowed
+  // lip and a glossy floor, a few tiny ones, and a slightly deeper colour toward the rind
   const cheeseT = canvasTex(1024, 1024, (x, w, h) => {
-    const gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#f4d36b'); gr.addColorStop(1, '#e9bf4c'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
-    for (let k = 0; k < 4000; k++) { x.fillStyle = `rgba(${200 + Math.random() * 40},${170 + Math.random() * 40},90,${Math.random() * .08})`; x.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
-    for (let k = 0; k < 18; k++) { const cx = Math.random() * w, cy = Math.random() * h, r = 18 + Math.random() * 40;
-      const rg = x.createRadialGradient(cx - r * .3, cy - r * .3, 1, cx, cy, r); rg.addColorStop(0, '#b8862a'); rg.addColorStop(.7, '#d9a93c'); rg.addColorStop(1, '#f0cc62'); x.fillStyle = rg; x.beginPath(); x.ellipse(cx, cy, r, r * .8, 0, 0, 7); x.fill(); }
+    const gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#f6dc8a'); gr.addColorStop(.5, '#f1d27a'); gr.addColorStop(1, '#ecc866'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    for (let k = 0; k < 9000; k++) { const v = Math.random(); x.fillStyle = v > .5 ? `rgba(255,248,215,${Math.random() * .12})` : `rgba(190,140,50,${Math.random() * .07})`; x.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3); }
+    const eye = (cx, cy, r) => { x.save(); x.translate(cx, cy); x.scale(1, .86);
+      const rg = x.createRadialGradient(r * .25, r * .3, r * .1, 0, 0, r); rg.addColorStop(0, '#f3d887'); rg.addColorStop(.55, '#d9b05a'); rg.addColorStop(.9, '#9c7428'); rg.addColorStop(1, '#c79a43');
+      x.fillStyle = rg; x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill();
+      x.strokeStyle = 'rgba(255,250,225,.7)'; x.lineWidth = Math.max(1.5, r * .08); x.beginPath(); x.arc(0, 0, r * .96, .4, 2.4); x.stroke();   // the lit lower lip
+      x.fillStyle = 'rgba(255,255,240,.35)'; x.beginPath(); x.ellipse(r * .3, r * .35, r * .22, r * .12, -.5, 0, 7); x.fill(); x.restore(); };   // the glossy floor
+    for (let k = 0; k < 14; k++) eye(Math.random() * w, Math.random() * h, 20 + Math.random() * 46);
+    for (let k = 0; k < 40; k++) eye(Math.random() * w, Math.random() * h, 4 + Math.random() * 7);
   });
-  cheeseT.wrapS = cheeseT.wrapT = THREE.RepeatWrapping; cheeseT.repeat.set(16, 16);               // extrude UVs are in metres
-  const cheeseM = new THREE.MeshStandardMaterial({ map: cheeseT, roughness: .5, color: '#ffe9a8' });
-  const board = plain('#f3dc86', { roughness: .75 });
+  cheeseT.wrapS = cheeseT.wrapT = THREE.RepeatWrapping; cheeseT.repeat.set(9, 9);               // extrude UVs are in metres
+  // a height map from the same eyes (dark = sunk), so the holes catch light and shadow instead of being painted on
+  const bumpT = canvasTex(512, 512, (x, w, h) => { x.fillStyle = '#c8c8c8'; x.fillRect(0, 0, w, h);
+    for (let k = 0; k < 5000; k++) { x.fillStyle = `rgba(${Math.random() > .5 ? '255,255,255' : '0,0,0'},${Math.random() * .1})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    for (let k = 0; k < 26; k++) { const cx = Math.random() * w, cy = Math.random() * h, r = 6 + Math.random() * 22, g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, '#000'); g.addColorStop(.75, '#333'); g.addColorStop(1, 'rgba(200,200,200,0)'); x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); } });
+  bumpT.colorSpace = THREE.NoColorSpace; bumpT.wrapS = bumpT.wrapT = THREE.RepeatWrapping; bumpT.repeat.set(9, 9);
+  const cheeseM = new THREE.MeshStandardMaterial({ map: cheeseT, bumpMap: bumpT, bumpScale: 2.2, roughness: .58, color: '#ffffff' });
+  // a soft contact shadow, so every carton sits ON the plinth (the packages cast no real shadows in the cases)
+  const blobT = canvasTex(256, 256, (x, w, h) => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(40,26,10,.55)'); g.addColorStop(.55, 'rgba(40,26,10,.32)'); g.addColorStop(1, 'rgba(40,26,10,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  const blobM = new THREE.MeshBasicMaterial({ map: blobT, transparent: true, depthWrite: false, toneMapped: false });
+  const blob = (parent, x, z, r) => { const b = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), blobM); b.rotation.x = -Math.PI / 2; b.position.set(x, .0004, z); b.renderOrder = -1; parent.add(b); return b; };
+  // fold creases: a darker hairline where each carton's top meets its walls, so the separate pieces read
+  const creaseM = new THREE.MeshBasicMaterial({ color: '#7a6330', transparent: true, opacity: .55, depthWrite: false });
+  const board = plain('#ecd894', { roughness: .88 });
   const inners = await Promise.all(['1_C', '2_H', '3_E', '4_E', '5_S', '6_E'].map(n => tex(C + 'wedge_inner_' + n + '.png')));
   const wedge = (i, opened = false) => {
     const a0 = (-120 + 60 * i) * Math.PI / 180, a1 = (-60 + 60 * i) * Math.PI / 180, r = R * .99, h = HT;
@@ -92,7 +111,7 @@ async function cheese(base, open = false) {
     inn.add(tri(P, h + .0002, topT), tri(P, .0001, baseT, true));
     const faces = [[P[2], P[1], outerFace[i] || sideT], [P[0], P[2], inners[i]], [P[1], P[0], yel]];
     faces.forEach(([p, q, t], k) => {
-      const L = Math.hypot(q[0] - p[0], q[1] - p[1]), sd = new THREE.Mesh(new THREE.PlaneGeometry(L, h), t.isMaterial ? t : card(t, { side: THREE.DoubleSide }));
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]), sd = new THREE.Mesh(new THREE.PlaneGeometry(L, h), t.isMaterial ? t : card(t, { side: THREE.DoubleSide, roughness: .85 }));
       const nx = -(q[1] - p[1]) / L, nz = (q[0] - p[0]) / L, o = .0007;                     // a hair outside the board
       if (opened && k === 1) {                                                                // the pull-tab face, swung open on its outer edge
         const hinge = new THREE.Group(); hinge.position.set(p[0] === P[0][0] && p[1] === P[0][1] ? q[0] : p[0], 0, p[1] === P[0][1] && p[0] === P[0][0] ? q[1] : p[1]);
@@ -105,14 +124,26 @@ async function cheese(base, open = false) {
       const cz2 = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x * .93 + cx * .07, -(z * .93 + cz * .07))));
       const ch = new THREE.Mesh(new THREE.ExtrudeGeometry(cz2, { depth: h * .86, bevelEnabled: true, bevelThickness: .002, bevelSize: .0015, bevelSegments: 3 }), cheeseM);
       ch.rotation.x = -Math.PI / 2; ch.position.y = .002; inn.add(ch);
+      // its rind: a thin waxed-gold skin on the outer side, the way a wheel's edge looks once cut
+      { const p = P[1], q = P[2], L = Math.hypot(q[0] - p[0], q[1] - p[1]) * .93, nx = -(q[1] - p[1]) / L, nz = (q[0] - p[0]) / L;
+        const rind = new THREE.Mesh(new THREE.BoxGeometry(L, h * .86, .0016), new THREE.MeshStandardMaterial({ color: '#c99a3a', roughness: .45 }));
+        rind.position.set((p[0] + q[0]) / 2 * .93 + cx * .07, .002 + h * .43, (p[1] + q[1]) / 2 * .93 + cz * .07); rind.rotation.y = -Math.atan2(q[1] - p[1], q[0] - p[0]); inn.add(rind); }
+      // a few crumbs on the plinth beside it
+      const crumbG = new THREE.DodecahedronGeometry(.0022, 0);
+      for (let k = 0; k < 7; k++) { const c = new THREE.Mesh(crumbG, cheeseM); const a = Math.random() * 6.28, d = .036 + Math.random() * .025;
+        c.position.set(Math.cos(a) * d, .0016, Math.sin(a) * d); c.scale.setScalar(.5 + Math.random() * .9); c.rotation.set(Math.random() * 3, Math.random() * 3, 0); piece.add(c); }
       // the carton's other walls, thin board, so the cut-away reads as a box
       const bw = new THREE.Mesh(new THREE.ExtrudeGeometry(shp, { depth: .0012, bevelEnabled: false }), board); bw.rotation.x = -Math.PI / 2; inn.add(bw);
     }
+    for (let k = 0; k < 3; k++) { const p = P[k], q = P[(k + 1) % 3], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const cr = new THREE.Mesh(new THREE.PlaneGeometry(L * .98, .0009), creaseM); cr.rotation.set(-Math.PI / 2, 0, Math.atan2(-(q[1] - p[1]), q[0] - p[0]));
+      cr.position.set((p[0] + q[0]) / 2, h + .0004, (p[1] + q[1]) / 2); inn.add(cr); }
+    blob(inn, cx, cz, r * .62);
     piece.userData.dir = [Math.cos((a0 + a1) / 2), Math.sin((a0 + a1) / 2)]; return piece;
   };
   const pieces = [0, 1, 2, 3, 4, 5].map(i => wedge(i, open && i === 3)); pieces.forEach(p => g.add(p));
   const sa = sticker.image.height / sticker.image.width, sw = R * .42 * 1.732;
-  const st = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw * sa), card(sticker, { alphaTest: .5, side: THREE.DoubleSide, roughness: .4 }));
+  const st = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw * sa), card(sticker, { alphaTest: .5, side: THREE.DoubleSide, roughness: .8 }));
   st.rotation.set(-Math.PI / 2, 0, 0); st.position.y = HT + .0005; g.add(st);
   if (open) {                                                       // one slice pulled out and away, its neighbour eased open; the sticker stays put
     const out = pieces[3], [dx, dz] = out.userData.dir; out.position.x += dx * R * 1.05 + .02; out.position.z += dz * R * 1.05; out.rotation.y = -2.0;
@@ -132,7 +163,7 @@ async function matches(base) {
   const edge = plain('#222', { roughness: .9 }), inner = plain('#1b1b1b', { roughness: .9 });
   const slab = (w, h, d, mats, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats); m.position.set(x, y, z); g.add(m); };
   slab(W, t, D, [edge, edge, card(label, { roughness: .45 }), inner, edge, edge], 0, H - t / 2, 0);
-  slab(W, t, D, [edge, edge, inner, card(labelBack, { roughness: .45 }), edge, edge], 0, t / 2, 0);
+  { const bm = card(labelBack, { roughness: .45 }); bm.userData.matchBack = true; slab(W, t, D, [edge, edge, inner, bm, edge, edge], 0, t / 2, 0); }
   slab(W, H - 2 * t, t, [edge, edge, edge, edge, card(striker, { roughness: .95 }), inner], 0, H / 2, D / 2 - t / 2);
   slab(W, H - 2 * t, t, [edge, edge, edge, edge, inner, card(striker, { roughness: .95 })], 0, H / 2, -D / 2 + t / 2);
   // the tray: an open-top box in pink card, slid out 40%
@@ -146,12 +177,12 @@ async function matches(base) {
   // 25 sticks with pink heads, heads toward the open end
   const N = 25, stick = new THREE.InstancedMesh(new THREE.BoxGeometry(tw * .84, .0021, .0021), plain('#e8d2a8', { roughness: .9 }), N);
   const head = new THREE.InstancedMesh(new THREE.SphereGeometry(.0024, 10, 8), plain('#e22c76', { roughness: .55 }), N);
-  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), sh = new THREE.Vector3(1.35, .95, 1);
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), sh = new THREE.Vector3(1.3, .9, .85);
   for (let i = 0; i < N; i++) {
-    const row = i % 9, layer = Math.floor(i / 9), z = -td / 2 + .0022 + row * (td - .0044) / 8, y = .0016 + layer * .0021, j = (Math.random() - .5) * .0006;
+    const row = i % 9, layer = Math.floor(i / 9), z = -td / 2 + .0034 + row * (td - .0068) / 8,   /* (2026-12-10: the outer rows' heads poked through the tray's walls as bumps) */ y = .0029 + layer * .0021,   /* (2026-12-10, his catch: the bottom layer's heads poked out under the drawer as four bumps) */ j = (Math.random() - .5) * .0006;
     q.setFromEuler(new THREE.Euler(0, (Math.random() - .5) * .03, 0));
     M.compose(new THREE.Vector3(0, y, z + j), q, s); stick.setMatrixAt(i, M);
-    M.compose(new THREE.Vector3(tw * .42 * (i % 2 ? 1 : -1), y, z + j), q, sh); head.setMatrixAt(i, M);
+    M.compose(new THREE.Vector3(tw * .4 * (i % 2 ? 1 : -1), y, z + j * .5), q, sh); head.setMatrixAt(i, M);
   }
   tray.add(stick, head);
   return shadowy(g);
@@ -163,7 +194,8 @@ async function playable(base) {
   const d = await json(base + 'playable/v3_dims.json'), P = `${base}playable/v3_`;
   const [front, back, sSize, sCare, baseT, tagF, tagB] = await Promise.all(['front', 'back', 'side_size', 'side_care', 'base', 'tag_front', 'tag_back'].map(n => tex(P + n + '.png')));
   const W = d.w / 1000, H = d.h / 1000, B = d.body / 1000, T = d.depth / 1000;
-  const toShape = pts => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => { const X = (x - .5) * W, Y = (1 - y) * H; i ? s.lineTo(X, Y) : s.moveTo(X, Y); }); return s; };
+  const toShape = pts0 => { const pts = pts0.filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-4);   // (2026-12-10) the dieline repeats points: the triangulation then filled the hook's gap
+    const s = new THREE.Shape(); pts.forEach(([x, y], i) => { const X = (x - .5) * W, Y = (1 - y) * H; i ? s.lineTo(X, Y) : s.moveTo(X, Y); }); return s; };
   const y0 = 1 - B / H;                                     // body top, in the art's 0..1 (down) space
   const kraft = plain('#ab7c5a', { roughness: .9 }), none = new THREE.MeshBasicMaterial({ visible: false });
   const g = new THREE.Group();

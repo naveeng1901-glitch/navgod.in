@@ -216,7 +216,8 @@ void main(){ vUv = uv; vec3 p = position; float x = max(p.x, 0.); p.z += uBend *
     const wingFS = FSH(linear) + `uniform sampler2D uTex; uniform float uFade;
 void main(){ bool fr = gl_FrontFacing; vec4 c = texture2D(uTex, vec2(vUv.x * .5 + (fr ? 0. : .5), vUv.y)); if (c.a < .5) discard;
   vec3 N = normalize(vN) * (fr ? 1. : -1.), V = normalize(vV), L = normalize(vec3(-.45, .6, .68));
-  vec3 col = c.rgb * (.62 + .5 * max(dot(N, L), 0.)) + vec3(pow(max(dot(N, normalize(L + V)), 0.), 24.) * .1);
+  vec3 base = fr ? c.rgb : c.rgb * vec3(1.32, .84, .78) + vec3(.07, .0, .0);   // (2026-12-11, his call) the underside warmed to a soft red
+  vec3 col = base * (.62 + .5 * max(dot(N, L), 0.)) + vec3(pow(max(dot(N, normalize(L + V)), 0.), 24.) * .1);
   gl_FragColor = vec4(OUT(col), uFade); }`;
     const shVS = `uniform float uBend, uFloor; uniform vec2 uOff; varying vec2 vUv;
 void main(){ vUv = uv; vec3 p = position; float x = max(p.x, 0.); p.z += uBend * x * x * .45; vec4 w = modelMatrix * vec4(p, 1.); w.xy += uOff; w.z = uFloor; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -235,12 +236,21 @@ void main(){ vUv = uv; vec3 p = position; float x = max(p.x, 0.); p.z += uBend *
       const an = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(s * .02, .2, .01), new THREE.Vector3(s * .06, .36, .03), new THREE.Vector3(s * .12, .54, .05)]), 12, .0055, 5), fur);
       const cl = new THREE.Mesh(sph, tip); cl.scale.set(.016, .024, .016); cl.position.set(s * .12, .55, .05); roll.add(an, cl);
     }
+    // (2026-12-11) six legs under the thorax, folded away in flight: they show when it lands, and step in a tripod gait as it crawls
+    this.legsG = new THREE.Group(); this.legs = []; roll.add(this.legsG);
+    [[.1, .07, .7], [.035, 0, 1], [-.03, -.08, 1.05]].forEach(([y, dy, L], j) => { for (const s of [-1, 1]) {
+      const hip = new THREE.Group(); hip.position.set(s * .03, y, -.035);
+      const leg = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(s * .09 * L, dy * .4, -.035 * L), new THREE.Vector3(s * .12 * L, dy * .8, -.11 * L), new THREE.Vector3(s * .13 * L, dy, -.2 * L)]), 10, .0065, 4), fur);
+      leg.renderOrder = 1; hip.add(leg); this.legsG.add(hip); this.legs.push({ hip, ph: (j + (s > 0 ? 1 : 0)) % 2 ? Math.PI : 0 }); } });
+    this.legsG.visible = false;
     noCull(g); abd.renderOrder = thx.renderOrder = hd.renderOrder = 1;
   }
   pose(o) {
     const g = this.group, fade = o.fade ?? 1; g.visible = fade > .003;
     g.position.set(o.x, o.y, o.z ?? 0); g.rotation.set(0, 0, o.heading ?? 0); g.scale.setScalar(Math.max(1e-4, o.scale));
     this.rollG.rotation.set(o.pitch ?? 0, o.roll ?? 0, 0);
+    { const lg = o.legs ?? 0; this.legsG.visible = lg > .02; if (lg > .02) { this.legsG.scale.setScalar(.4 + .6 * lg);
+      for (const l of this.legs) { const w = Math.sin((o.step ?? 0) + l.ph); l.hip.rotation.set(.35 * w * (o.walk ?? 0) + (1 - lg) * .9, 0, 0); } } }
     const th = o.flap ?? 0, tk = o.tuck ?? 0, ws = o.wingScale ?? 1;
     for (const { p, w, d, s } of this.piv) { p.rotation.set(0, -s * th, -s * tk); w.scale.set(s * ws, ws, ws); d.scale.copy(w.scale); }
     this.U.uFade.value = fade; this.U.uBend.value = o.bend ?? 0; this.U.uShadow.value = o.shadow ?? .22;

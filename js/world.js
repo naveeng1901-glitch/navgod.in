@@ -4,6 +4,7 @@
    ========================================================= */
 import * as THREE from 'three';
 import { DEVICE, mob, loadFull } from './device.js';
+import { TOP_HALF } from './loader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { KTX, KTX_M } from './ktx2-list.js';
 /* KTX2 (2026-11-26): pictures that stay compressed on the graphics card (~8x less memory, no unpacking pause, sharp on phones).
@@ -12,7 +13,8 @@ import { KTX, KTX_M } from './ktx2-list.js';
 const KTX_ON = (() => { try { return new URLSearchParams(location.search).get('ktx') !== '0'; } catch (e) { return true; } })();
 const ktxPath = url => { try { const a = new URL(url, location.href); return a.origin === location.origin ? decodeURIComponent(a.pathname.replace(/^\//, '')) : null; } catch (e) { return null; } };
 let LIGHT = DEVICE.mobile;   // (2026-11-30) phones, tablets and built-in-graphics laptops: the light copies (set once the GPU is known)
-const ktxUrl = p => (LIGHT && KTX_M.has(p) && (DEVICE.mobile || !/bake_(rot|cp|packaging)_/.test(p)) ? 'km/' : 'k/') + p + '.ktx2';   // (a laptop keeps the copies the page already started fetching early)
+let ROT_FULL = false;   // (2026-12-10) the Rotunda's 4096 light: the 2048 copy first (0.65 MB, not 2 MB, before the loader can finish), the full one once you're in
+const ktxUrl = p => ((!ROT_FULL && /bake_rot_shell/.test(p) && KTX_M.has(p)) || LIGHT && KTX_M.has(p) && (DEVICE.mobile || !/bake_(rot|cp|packaging)_/.test(p)) ? 'km/' : 'k/') + p + '.ktx2';   // (a laptop keeps the copies the page already started fetching early)
 function adoptKTX(t, ct) {   // turn a placeholder texture (already on its materials) into the compressed one, keeping its wrap/repeat/anisotropy
   t.isCompressedTexture = true; t.image = ct.image; t.mipmaps = ct.mipmaps; t.format = ct.format; t.type = ct.type; t.colorSpace = ct.colorSpace;
   t.generateMipmaps = false; t.flipY = false; t.minFilter = ct.mipmaps.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
@@ -41,13 +43,16 @@ import { buildLanterns } from './lanterns.js';
 import { ryndiaExtras } from './ryndia-extras.js';
 import { bankSteps, bankStops, sleeveVinyl } from './bank-hall.js';
 import { studioSteps } from './studio-hall.js';
-import { identitySteps, identityStops } from './identity-hall.js';
+import { identitySteps, identityStops, IDENTITY_DUSK } from './identity-hall.js';
 import { stone, velvet, curtainGeometry, archSurround, archCurve, taperedTube } from './materials.js';
 
 const TIME = { value: 0 }; // one clock for every shader
 const BAKED = true;
 const PAVILION = false;    // CenterPiece as the iris pavilion (tried 2026-11-12, replaced by the loom)
 const LOOM = true;         // CenterPiece as a round loom on an eye-shaped dais; the worm weaves the handmade works on it, live
+// (2026-12-09, his note: "the ceiling is visible") seen from high above, the cut goes down to 5.3 m so every hall opens (their ceilings
+// are at 6–7 m), easing back to the Rotunda's 7.7 m as the camera comes down, so nothing near it is ever cut on the way in
+const topCutY = y => y >= 10 ? 5.3 : y <= 7.6 ? 7.7 : 7.7 - 2.4 * (y - 7.6) / 2.4;   // (2026-12-10, his note: the hall ceilings came back while coming down) 5.3 m until just above the wall tops
 const LOOM_RL = 2.4, LOOM_Y = 3.45, DAIS_R = 3.4, DAIS_Y = .32;   // loom ring radius and centre height; the dais (its top is the eye seen from above)        // rooms come from Blender (assets/museum), light baked in Cycles
 const NO_ART = true;       // artwork stays out for now: empty frames and vitrines...
 const ART_HALLS = new Set(['packaging', 'identity', 'campaigns', 'editorial', 'redesign']);   // ...except the halls Naveen has signed off (Hall 01 + Hall 02, 2026-11-10)
@@ -80,6 +85,7 @@ const CENTER = new THREE.Vector3(0, 2.7, 0);
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 const smooth = t => t * t * (3 - 2 * t);
+const isGold = m => !!(m && m.color && (m.metalness ?? 0) >= .6 && m.color.r > .3 && m.color.r > m.color.b * 1.5 && m.color.g > m.color.b * 1.1);   // brass and gilt
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ---------- reusable shaders ---------- */
@@ -177,16 +183,27 @@ const SERIF = 'Fraunces, Georgia, serif', SANS = 'Inter, system-ui, sans-serif',
 
 // lettering painted straight onto plinths and walls (2026-11-25, his pick): the name in Bodoni, one line about the idea in Hanken, deep red
 const BODONI = '"Bodoni Moda", Didot, Georgia, serif', HANKEN = '"Hanken Grotesk", "Helvetica Neue", Arial, sans-serif';
+const PLAQUE = '"Hanken Grotesk", "Helvetica Neue", Arial, sans-serif';   // (2026-12-10: Bodoni, then Fraunces, read too thin at plinth size)
 const hookOf = work => work.hook || (work.cat || '').split(' · ').join(', ');
 function letterLabel(work, align, light) {   // light: cream letters for the dark feature walls   // a transparent texture: the words only, no card
-  return textTexture((x, w, hh) => {
+  // (2026-12-10, his call: change the font) Fraunces semibold for the name: a sturdy serif that reads from across the hall.
+  // (before: his note that the hairline Bodoni and the thin line under it didn't read from where you stand) the name in Bodoni's
+  // heaviest loaded cut, the line in semibold Hanken, a little larger and with a hair of tracking; redrawn once the fonts are in
+  const draw = (x, w) => {
+    x.clearRect(0, 0, w, 330);
     const X = align === 'right' ? w - 40 : align === 'center' ? w / 2 : 40; x.textAlign = align || 'left';
-    let fs = 118; x.font = `500 ${fs}px ${BODONI}`; while (x.measureText(work.title).width > w - 80 && fs > 60) { fs -= 4; x.font = `500 ${fs}px ${BODONI}`; }
-    x.fillStyle = light ? '#f1e9dc' : '#2a1d12'; x.fillText(work.title, X, 150);
-    x.fillStyle = light ? '#f0a597' : '#8a1b12'; x.font = `500 40px ${HANKEN}`; x.fillText(hookOf(work), X, 230);
-  }, 1024, 330);
+    let fs = 112; x.font = `700 ${fs}px ${PLAQUE}`; if ('letterSpacing' in x) x.letterSpacing = '-2px'; while (x.measureText(work.title).width > w - 80 && fs > 60) { fs -= 4; x.font = `700 ${fs}px ${PLAQUE}`; }
+    x.fillStyle = light ? '#f4ede2' : '#1f150d'; x.fillText(work.title, X, 152);
+    x.fillStyle = light ? '#f3b1a4' : '#7d140c'; let hs = 48; x.font = `500 ${hs}px ${HANKEN}`; if ('letterSpacing' in x) x.letterSpacing = '1px';
+    while (x.measureText(hookOf(work)).width > w - 80 && hs > 32) { hs -= 2; x.font = `500 ${hs}px ${HANKEN}`; }
+    x.fillText(hookOf(work), X, 238); if ('letterSpacing' in x) x.letterSpacing = '0px';
+  };
+  const t = textTexture((x, w) => draw(x, w), 1024, 330);
+  if (document.fonts && !(document.fonts.check(`700 40px ${PLAQUE}`) && document.fonts.check(`600 40px ${HANKEN}`)))
+    Promise.all([document.fonts.load(`700 40px ${PLAQUE}`), document.fonts.load(`600 40px ${HANKEN}`)]).then(() => { const c = t.image, x = c.getContext('2d'); x.save(); x.setTransform(c.width / 1024, 0, 0, c.width / 1024, 0, 0); draw(x, 1024); x.restore(); t.needsUpdate = true; }).catch(() => {});
+  return t;
 }
-const letterMat = map => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, color: new THREE.Color(.92, .9, .88) });
+const letterMat = map => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false });   // (full strength: the .9 tint greyed the letters out)
 
 function placeholderArt(work, aspect) {
   const w = 1024, h = Math.round(1024 / aspect);
@@ -241,6 +258,7 @@ export class Museum {
     this.prep = { n: 0, d: 0, open: 3 };   // open = parts still to finish (hall bakes, pictures, builds)
     this.allReadyP = new Promise(res => (this._allReadyResolve = res)); this.allReady = false;
     this.prepAdd = (k = 1) => { this.prep.n += k; };
+    this.firstP = new Promise(res => (this._firstResolve = res));   // (2026-12-10) Hall 01 complete: what loads outside the picture queue (posters, models) waits for it, so the first rooms get the whole line
     this.prepTick = (k = 1) => { this.prep.d += k; this.prepReport(); };
     this.prepPart = () => { this.prep.open--; this.prepReport(); };
     this.prepReport = () => {
@@ -270,7 +288,7 @@ export class Museum {
     const rt = new THREE.WebGLRenderTarget(innerWidth * this.pr, innerHeight * this.pr, { type: THREE.HalfFloatType, samples: this.Q.msaa });
     this.composer = new EffectComposer(r, rt);
     { const rp = new RenderPass(this.scene, this.camera), draw = rp.render.bind(rp), cut = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 7.7)];
-      rp.render = (...a) => { const r = a[0]; r.clippingPlanes = this.nearCut && !DEVICE.mobile ? cut : []; try { draw(...a); }   /* (phones/tablets: no cut, it needs a second version of every shader) */ finally { r.clippingPlanes = []; } };   // from above: a level cut at the ceiling (the old near-plane trick tilted with the camera and sliced the eye)
+      rp.render = (...a) => { const r = a[0]; cut[0].constant = topCutY(this.camera.position.y); r.clippingPlanes = this.nearCut && !DEVICE.mobile ? cut : [];   /* (its height follows the camera: same shaders, only the number changes) */ try { draw(...a); }   /* (phones/tablets: no cut, it needs a second version of every shader) */ finally { r.clippingPlanes = []; } };   // from above: a level cut at the ceiling (the old near-plane trick tilted with the camera and sliced the eye)
       this.composer.addPass(rp); }
     // safety net: one invalid pixel (NaN/Inf) would otherwise be smeared over the whole screen by the bloom
     this.composer.addPass(this.nanPass = new ShaderPass({
@@ -371,6 +389,8 @@ export class Museum {
         const next = () => (this.allReady || this.entered) ? (window.requestIdleCallback || setTimeout)(step, { timeout: 150 }) : setTimeout(step, this._upFast ? 8 : 30);   // (_upFast: the last stretch, when nothing else is building, the rest goes up in longer bursts)
         const step = dl => {
           const t0 = performance.now(); let k = 0;
+          { const J = this.journey, mv = this.entered && J && (J.seek != null || Math.abs(J.v || 0) > .05 || this._descending);   // (2026-12-10) inside, pictures go up while you stand, not mid-walk (up to 3 s of walking, then one at a time)
+            if (mv) { this._mvT ||= t0; if (t0 - this._mvT < 3000) { setTimeout(step, 200); return; } } else this._mvT = 0; }
           while (up.length && (k === 0 || ((this.allReady || this.entered) ? (dl && dl.timeRemaining && dl.timeRemaining() > 6) : performance.now() - t0 < (this._upFast ? 40 : 12)))) { const x = up.shift(); try { if (!onGPU(x)) this.renderer.initTexture(x); } catch (e) {} this.prepTick(); k++; }
           if (!up.length) { busy = false; this.prepReport(); return; }
           next();
@@ -402,6 +422,7 @@ export class Museum {
 
     this.buildLights(); this.buildRotunda(); this.buildHeart();
     this.buildStrip(); this.buildFloorNumbers();
+    this.buildTopPic();
     // the NavGod eye lives in the oculus
     this.ceilEye = new CeilingEye(this.scene, { y: WALL_H + 1.55, r: 3.6 }); this.ceilEye.setOpen(this.heartOpen);
     this.ceilEye.onBlink = () => { if (this.state === 'rotunda') this.ui.sound?.blink?.(); };
@@ -670,6 +691,7 @@ export class Museum {
     { const t = textTexture((c, w, h) => { c.fillStyle = '#b8863a'; c.fillRect(0, 0, w, h); c.fillStyle = '#2a1a0c'; c.textAlign = 'center'; c.font = `600 ${h * .34}px "Bodoni Moda", Georgia, serif`; c.fillText('THE CASTLE', w / 2, h * .48); c.font = `italic 400 ${h * .2}px "Bodoni Moda", Georgia, serif`; c.fillText('modelled & lit in Blender', w / 2, h * .8); }, 512, 160);
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(.5, .16), new THREE.MeshStandardMaterial({ map: t, roughness: .35, metalness: .6, envMap: env })); pl.position.set(at.x, PL * .6, at.z - (cw + .2) / 2 - .01); pl.rotation.y = Math.PI; this.scene.add(pl); }
     for (const o of [plinth, trim]) this.backroom?.group.attach(o); this.backroom?.group.attach(g);
+    this.castleBase = [plinth, trim];   // (2026-12-09) compiled with the castle: its plinth was the one shader still compiling after Enter
     // (its key, fill and rim lights are made at startup in buildBackroom: adding lights later recompiles every material in the museum, a ~10 s freeze)
   }
   /* ---------- the showreel: a framed screen on the end wall, turning the 3D work round one piece at a time ---------- */
@@ -1393,6 +1415,14 @@ export class Museum {
      whole (their group, their baked shell, their lanterns, their loose props), so the renderer, the matrix updates and their
      little animations all skip them. Lights never change (they're moved to the scene root once), so no shader ever recompiles.
      From above the ceiling (the descent), before entry, or while something is being prepared, everything shows. */
+  /* (2026-12-10, his call: music like a real room) how far into a room the camera is, 0..1: silent 2.5 m outside its arch, full 2 m inside.
+     Every room's sound (Ryndia, the records, the lounge screen) follows this, so it swells as you walk in and fades as you walk out. */
+  roomPresence(id) {
+    const m = id === 'backroom' ? this.backroom : this.halls?.[id]; if (!m) return 0;
+    const p = this.camera.position, c = dir(m.a), rad = p.x * c.x + p.z * c.z, lat = p.x * c.z - p.z * c.x;
+    if (Math.abs(lat) > (m.W || HALL_W) / 2 + 1.5 || rad > R + m.L + 2) return 0;
+    const k = THREE.MathUtils.clamp((rad - (R - 2.5)) / 4.5, 0, 1); return k * k * (3 - 2 * k);   // (full 2 m past the arch)
+  }
   zoneOf(x, y, z) {
     const r = Math.hypot(x, z); if (r < R) return 'rot';
     const ang = Math.atan2(x, z);
@@ -1824,7 +1854,7 @@ export class Museum {
 
   /* a salon hang: one project as a cluster of floating panels on a wall painted in its brand colour */
   addSalon(hall, id, work, i) {
-    const { group: g, L, W } = hall, n = hall.def.works.length, side = i % 2 ? 1 : -1;
+    const { group: g, L, W } = hall, n = hall.def.works.length, side = work.wall.side ?? (i % 2 ? 1 : -1);   // (a wall can pin its side: Fork Yeah stays on the left)
     const P = work.wall.pieces.map(([file, a, x, y, w]) => ({ file, a, x, y, w, h: w / a }));
     const x0 = Math.min(...P.map(p => p.x - p.w / 2)), x1 = Math.max(...P.map(p => p.x + p.w / 2));
     const y0 = Math.min(...P.map(p => p.y - p.h / 2)), y1 = Math.max(...P.map(p => p.y + p.h / 2));
@@ -1844,7 +1874,7 @@ export class Museum {
       x.fillStyle = gr; x.fillRect(0, 0, w, h);
       for (let k = 0; k < 14000; k++) { x.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * .025})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); }   // a matt, brushed finish
     }, 1024, 1024) }));
-    paint.position.set(0, ph / 2 + .02 - CY, .005); f.add(paint);
+    paint.position.set(0, ph / 2 + .02 - CY, .005); if (work.wall.paint !== false) f.add(paint);   // (a hall can bring its own wall: Hall 02's limewashed street)
     if (work.wall.logo) {   // the logo, cut out and painted straight onto the wall like gallery lettering
       const [file, la, ly, lh] = work.wall.logo, lt = this.loader.load(`assets/wall/${work.case}/${file}`); lt.colorSpace = THREE.SRGBColorSpace; lt.anisotropy = 8;
       const decal = new THREE.Mesh(new THREE.PlaneGeometry(lh * la, lh), new THREE.MeshBasicMaterial({ map: lt, transparent: true, depthWrite: false, color: new THREE.Color(.94, .93, .91) }));
@@ -2007,7 +2037,7 @@ export class Museum {
     sway(fernMat, '.035 * max(position.y, 0.) * 1.6', true);
     const spots = [];
     for (let z = z0 - .4; z < z1 + .2; z += rnd(.45, .7)) for (const s of [-1, 1]) spots.push([s * (PW / 2 + rnd(.28, .7)), z, rnd(.85, 1.25)]);   // along the catwalk
-    for (let z = -L / 2 + 1.2; z < L / 2 - .4; z += rnd(.55, .9)) for (const s of [-1, 1]) spots.push([s * (W / 2 - rnd(.4, .8)), z, rnd(1.1, 1.7)]); // along the walls
+    for (let z = -L / 2 + 1.2; z < L / 2 - .4; z += rnd(1.3, 1.9)) for (const s of [-1, 1]) spots.push([s * (W / 2 - rnd(.9, 1.2)), z, rnd(.9, 1.3)]); // along the walls (fewer, in front of the red shrubs)
     const ferns = new THREE.InstancedMesh(fern, fernMat, spots.length), Q = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), C = new THREE.Color();
     spots.forEach(([x, z, sc], i) => {
       Q.setFromEuler(new THREE.Euler(rnd(-.08, .08), rnd(0, 6.28), rnd(-.08, .08))); ferns.setMatrixAt(i, M4.compose(V.set(x, 0, z), Q, S.set(sc, sc * rnd(.85, 1.15), sc)));
@@ -2105,7 +2135,28 @@ export class Museum {
         const lf = new THREE.Mesh(leafG, bigMat); lf.position.set(Math.cos(a) * .3, sh, Math.sin(a) * .3); lf.rotation.set(-.6, -a + Math.PI / 2, 0); grp.add(lf);
       }
     };
-    for (const z of [-4.4, -1.6, 1.2, 3.95]) for (const s of [-1, 1]) plant(s * (W / 2 - .7), z + rnd(-.3, .3), rnd(.9, 1.25));   // between the avenue's posts
+    // (2026-12-10, his ask: "too much green") the big banana plants by the walls are gone: red flowering shrubs line both walls instead,
+    //  like the red rhododendron and hibiscus of the Khasi hills. Dark leaves (the canopy's own instanced leaf, so no new shader) under
+    //  red blooms (one instanced draw). Fewer blooms on low-tier and phones.
+    const bloomTex = textTexture((x, w, h) => {
+      const petal = (a, c1, c2) => { x.save(); x.translate(w / 2, h / 2); x.rotate(a); const gr = x.createRadialGradient(0, 0, 0, 0, -h * .2, h * .3); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+        x.fillStyle = gr; x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(-w * .26, -h * .12, -w * .2, -h * .46, 0, -h * .47); x.bezierCurveTo(w * .2, -h * .46, w * .26, -h * .12, 0, 0); x.fill(); x.restore(); };
+      for (let i = 0; i < 5; i++) petal(i / 5 * 6.28 + .3, '#8a4a06', i % 2 ? '#f6c81e' : '#eeb514');   // (2026-12-11, his call) yellow, so the red butterfly shows on them
+      x.strokeStyle = '#a8430a'; x.lineWidth = 3; x.beginPath(); x.moveTo(w / 2, h / 2); x.lineTo(w * .62, h * .3); x.stroke();   // the stamen
+      x.fillStyle = '#7a2e06'; x.beginPath(); x.arc(w * .62, h * .3, 4, 0, 6.28); x.fill();
+    }, 128, 128);
+    const blooms = [], lowB = DEVICE.mobile || this.gpu.tier === 'low';
+    for (const s of [-1, 1]) for (let z = -L / 2 + 1.0; z < L / 2 - .7; z += rnd(.75, 1.05)) {
+      const cx = s * (W / 2 - rnd(.45, .7)), cz = z, rad = rnd(.45, .62), ht = rnd(.95, 1.4);
+      for (let k = 0; k < 26; k++) { const a = rnd(0, 6.28), r = Math.sqrt(Math.random()) * rad, y = ht * rnd(.15, 1) * (1 - (r / rad) * .5);
+        leaves.push([new THREE.Vector3(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r), rnd(.12, .2)]); }
+      for (let k = 0; k < (lowB ? 16 : 34); k++) { const a = rnd(0, 6.28), r = Math.sqrt(Math.random()) * rad * .95, y = ht * (1 - (r / rad) * .45) * rnd(.72, 1.05);
+        blooms.push([cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, rnd(.15, .24)]); }
+    }
+    { const bm = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: bloomTex, alphaTest: .4, side: THREE.DoubleSide, color: new THREE.Color(.95, .9, .9) }), blooms.length);
+      blooms.forEach(([x, y, z, sc], i) => { Q.setFromEuler(new THREE.Euler(rnd(-1.9, -.9), rnd(0, 6.28), rnd(-.5, .5))); bm.setMatrixAt(i, M4.compose(V.set(x, y, z), Q, S.set(sc, sc, sc))); });
+      bm.raycast = () => {}; g.add(bm);
+      g.userData.perchFlowers = blooms.map(([x, y, z, sc]) => new THREE.Vector3(x, y + sc * .12, z)); }   // (2026-12-11, his ask) the cursor butterfly rests on these
 
     // ---- orchids: small white and violet sprays where the vines end and along the canopy ----
     const orchid = textTexture((x, w, h) => {
@@ -2303,10 +2354,7 @@ export class Museum {
     const { top } = this.lectern(g, x, z, bw, bh, TOP, { mk, ry, cover: load(fold ? 'fold/top_out.png' : 'p00.jpg'), pw: fold ? 1488 * FS : pw, ph: fold ? 886 * FS : ph });
     const bk = new THREE.Group(); bk.position.z = B.thick + .002; bk.userData.dynamic = true; top.add(bk);
     const st = fold ? this.pressFold(bk, load, FS) : covers ? this.pressCovers(bk, load, B, pw, ph) : this.pressBook(bk, load, B, pw, ph);
-    { this._poolT ||= textTexture((c, w, h) => { const gr = c.createRadialGradient(w * .3, h * .3, 0, w * .3, h * .3, w * .75); gr.addColorStop(0, 'rgba(255,220,160,1)'); gr.addColorStop(.45, 'rgba(255,205,140,.45)'); gr.addColorStop(1, 'rgba(255,200,130,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, 256, 256);
-      const PW2 = fold ? 1488 * FS : pw * 2, PH2 = fold ? 886 * FS : ph;   // (2026-11-29) the desk lamp's light falling on the pages, warmest on its side
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(PW2 * 1.25, PH2 * 1.3), new THREE.MeshBasicMaterial({ map: this._poolT, transparent: true, opacity: .32, depthWrite: false, blending: THREE.AdditiveBlending }));
-      pool.position.z = .006; pool.renderOrder = 4; pool.raycast = () => {}; bk.add(pool); }
+    // (2026-12-10, his call) no lamp-light pool laid over the pages: it washed them out
     st.id = id; st.mode = B.mode || 'book'; st.hallG = g;
     st.readL = [[x + fx * (fold ? .8 : .6), TOP + (fold ? 1.08 : .84), z + fz * (fold ? .8 : .6)], [x + fx * .02, TOP - .02, z + fz * .02]];   // reading: over the desk, looking down at the pages
     st.done = () => { if (this.atBook === st) this.ui.pages?.(st); };
@@ -2318,10 +2366,11 @@ export class Museum {
     this.interactive.push(hit); hall.exhibits.push(hit);
     this.chapter(g, x, z, work.title, fx, fz, ry);
   }
-  pressTurned(st) { this.ui.sound?.pageTurn?.(); st.reading = true; }
+  pressTurned(st) { this.ui.sound?.pageTurn?.(); if (!st.reading) this._fastCam = performance.now(); st.reading = true; }   // (2026-12-10, his ask: the first click goes to the top view at once, not a slow glide)
   pressBook(bk, load, B, pw, ph) {   // a bound book: a leaf bends over the spine; turned by hand
     const blank = this.blankPage || (this.blankPage = (() => { const t = new THREE.DataTexture(new Uint8Array([236, 232, 224, 255]), 1, 1); t.needsUpdate = true; return t; })());
-    const texs = {}, tex = k => (k < 0 || k >= B.n) ? null : (texs[k] || (texs[k] = load(`p${String(k).padStart(2, '0')}.jpg`)));
+    const N = B.n - (B.drop ?? 1);   // (the end spread with the "Read the case study" card is left out: the book ends on its last real spread)   // (2026-12-10, his call) the last picture is the "Read the case study" card: left out, the book closes instead
+    const texs = {}, tex = k => (k < 0 || k >= N) ? null : (texs[k] || (texs[k] = load(`p${String(k).padStart(2, '0')}.jpg`)));
     const mat = (gut, leaf) => new THREE.ShaderMaterial({
       side: leaf ? THREE.DoubleSide : THREE.FrontSide, polygonOffset: leaf, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
       uniforms: { uF: { value: blank }, uB: { value: blank }, uA: { value: 0 }, uBend: { value: .55 }, uW: { value: pw }, uLeaf: { value: leaf ? 1 : 0 }, uGut: { value: gut } },
@@ -2349,27 +2398,61 @@ export class Museum {
     const crease = new THREE.Mesh(new THREE.PlaneGeometry(.022, ph), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: textTexture((c, w, h) => {
       const gr = c.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(20,16,12,0)'); gr.addColorStop(.5, 'rgba(20,16,12,.55)'); gr.addColorStop(1, 'rgba(20,16,12,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, 64, 4) }));
     crease.position.z = .0004; crease.renderOrder = 2; bk.add(crease);
-    const edge = new THREE.MeshBasicMaterial({ color: '#cfc8ba' }), cov = new THREE.MeshBasicMaterial({ color: new THREE.Color(B.cover).multiplyScalar(.85) });
-    const block = s2 => { const m = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, B.thick), [edge, edge, edge, edge, cov, cov]); m.position.set(s2 * pw / 2, 0, -B.thick / 2 - .0008); bk.add(m); return m; };
-    block(1); const blockL = block(-1);
-    for (let k = 0; k < B.n; k++) tex(k);   // (2026-11-29) every page loads with the museum: one fetched on the turn showed as a white sheet until it arrived
-    const st = { k: 0, K: Math.floor(B.n / 2), anim: null };
+    // (2026-12-10) the turning leaf darkens the page under it: a painted soft shadow, no light, fading out from the spine
+    const shT = this._leafShadow || (this._leafShadow = textTexture((c, w, h) => { const gr = c.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(25,18,10,.6)'); gr.addColorStop(.7, 'rgba(25,18,10,.25)'); gr.addColorStop(1, 'rgba(25,18,10,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, 128, 4));
+    const shade = s2 => { const ge = new THREE.PlaneGeometry(1, ph); ge.translate(.5, 0, 0); const m = new THREE.Mesh(ge, new THREE.MeshBasicMaterial({ map: shT, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0 })); m.scale.x = s2; m.renderOrder = 3; m.visible = false; bk.add(m); return m; };
+    const shR = shade(1), shL = shade(-1);
+    // (2026-12-10) the edges of the paper: fine page lines, not a flat cream block (the lines run along the pages on every side face)
+    const E = this._pageEdges || (this._pageEdges = ['u', 'v'].map(ax => { const t = textTexture((c, w, h) => {
+      c.fillStyle = '#d8d1c3'; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 128; i++) { const a = .05 + Math.random() * .16, x = i * 2; c.fillStyle = Math.random() < .5 ? `rgba(120,105,85,${a})` : `rgba(255,252,244,${a})`; ax === 'u' ? c.fillRect(x, 0, 1, h) : c.fillRect(0, x, w, 1); }
+    }, ax === 'u' ? 256 : 8, ax === 'u' ? 8 : 256); t.anisotropy = 4; return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(.95, .94, .92) }); }));
+    const cov = new THREE.MeshBasicMaterial({ color: new THREE.Color(B.cover).multiplyScalar(.85) });
+    const block = s2 => { const m = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 1), [E[0], E[0], E[1], E[1], cov, cov]); m.position.x = s2 * pw / 2; bk.add(m); return m; };
+    const blockR = block(1), blockL = block(-1);
+    // a hard-bound book: its boards stand a few millimetres proud of the paper, as on the real one
+    const OX = B.hard ? .003 : 0, OY = B.hard ? .003 : 0;
+    const board = s2 => { if (!B.hard) return null; const m = new THREE.Mesh(new THREE.BoxGeometry(pw + OX, ph + OY * 2, 1), cov); m.position.x = s2 * (pw + OX) / 2; bk.add(m); return m; };
+    const boardR = board(1), boardL = board(-1);
+    // (2026-12-10, his call) the paper moves from the right stack to the left as you read, like a real book: thick on the right at the start,
+    //  thick on the left at the end, each side at least a cover board; the pages and the turning leaf ride on top of their stacks
+    const T = B.thick, ZB = -T - .0008, CV = Math.min(.0015, T * .2);
+    const tops = kf => { const f = clamp(kf / Math.max(1, Math.floor(N / 2) + 1), 0, 1); return [ZB + CV + (T - 2 * CV) * f + (kf > 0 ? CV : 0), ZB + CV + (T - 2 * CV) * (1 - f) + CV]; };   // [left, right]
+    const stack = kf => { const [l, r] = tops(kf);
+      blockR.scale.z = r - ZB; blockR.position.z = (ZB + r) / 2; blockL.scale.z = Math.max(1e-4, l - ZB); blockL.position.z = (ZB + l) / 2;
+      if (boardR) { boardR.scale.z = boardL.scale.z = CV; boardR.position.z = boardL.position.z = ZB + CV / 2; boardL.visible = kf > .5; }   // (shut on its front cover: no board on the left. It took the left stack's visibility before that was updated: a dark board stayed)
+      R.position.z = r - ZB - T; Lp.position.z = l - ZB - T; crease.position.z = Math.max(l, r) - ZB - T + .0004; return [l - ZB - T, r - ZB - T]; };
+    for (let k = 0; k < N; k++) tex(k);   // (2026-11-29) every page loads with the museum: one fetched on the turn showed as a white sheet until it arrived
+    // (2026-12-10, his call) at the last spread one more turn closes the book the way a real one closes: the pages turn back, one by one
+    //  (quicker), until it lies shut on its front cover, the desk bare on the left
+    const st = { k: 0, K: Math.floor(N / 2), anim: null, rewind: false };
     const show = (m, t) => { m.visible = !!t; if (t) m.material.uniforms.uF.value = t; };
-    st.set = () => { const k = st.k; show(Lp, k >= 1 ? tex(2 * k - 1) : null); blockL.visible = k >= 1; crease.visible = k >= 1; show(R, tex(2 * k)); for (let j = 2 * k; j < 2 * k + 4; j++) tex(j); };
-    st.turn = d => {
-      if (st.anim) return true;
-      if ((d > 0 && st.k >= st.K) || (d < 0 && st.k <= 0)) return false;
+    st.set = () => { const k = st.k; stack(k); R.scale.set(k ? 1 : (pw + OX) / pw, k ? 1 : (ph + OY * 2) / ph, 1); show(Lp, k >= 1 ? tex(2 * k - 1) : null); blockL.visible = k >= 1; crease.visible = k >= 1; show(R, tex(2 * k) || (k >= 1 ? blank : null)); for (let j = 2 * k; j < 2 * k + 4; j++) tex(j); };
+    const flip = (d, fast) => {
       const k = st.k, u = leaf.material.uniforms;
-      if (d > 0) { u.uF.value = tex(2 * k) || blank; u.uB.value = tex(2 * k + 1) || blank; show(R, tex(2 * k + 2)); blockL.visible = true; }
-      else { u.uF.value = tex(2 * k - 2) || blank; u.uB.value = tex(2 * k - 1) || blank; show(Lp, k - 1 >= 1 ? tex(2 * k - 3) : null); }
-      u.uA.value = d > 0 ? 0 : Math.PI; crease.visible = true;
-      leaf.visible = true; st.anim = { t0: performance.now(), d }; this.pressTurned(st); return true;
+      if (d > 0) { u.uF.value = tex(2 * k) || blank; u.uB.value = tex(2 * k + 1) || blank; show(R, tex(2 * k + 2) || blank); }   // (the left stack appears when the page lands, in st.set)
+      else { u.uF.value = tex(2 * k - 2) || blank; u.uB.value = tex(2 * k - 1) || blank; show(Lp, k - 1 >= 1 ? tex(2 * k - 3) : null); if (k - 1 < 1) { blockL.visible = false; crease.visible = false; } }   // (back to the cover: the left stack lifts away with the page)
+      u.uA.value = d > 0 ? 0 : Math.PI; leaf.visible = true; st.anim = { t0: performance.now(), d, ms: fast ? (st.rewindMs || 520) : 950 }; this.pressTurned(st);
     };
+    st.turn = d => {
+      if (st.anim || st.rewind) return true;
+      st.shutAgain = false;
+      if (d > 0 && st.k >= st.K && st.K > 0) { st.rewind = true; st.rewindMs = clamp(3200 / st.K, 110, 520); flip(-1, true); return true; }   // (a thick book riffles back quicker: ~3 s however many pages)   // the last spread: close it, page by page
+      if ((d > 0 && st.k >= st.K) || (d < 0 && st.k <= 0)) return false;
+      flip(d, false); return true;
+    };
+    st._flip = flip;
     st.update = () => {
       const a = st.anim; if (!a) return;
-      const s = clamp((performance.now() - a.t0) / 950, 0, 1), e = ease(s);
+      const s = clamp((performance.now() - a.t0) / (a.ms || 950), 0, 1), e = ease(s);
       leaf.material.uniforms.uA.value = Math.PI * (a.d > 0 ? e : 1 - e);
-      if (s >= 1) { st.k += a.d; st.anim = null; leaf.visible = false; st.set(); st.done?.(); }
+      { const [l, r] = stack(st.k + a.d * e); leaf.position.z = a.d > 0 ? r + (l - r) * e : l + (r - l) * e;
+        const A = leaf.material.uniforms.uA.value, cA = Math.cos(A), sA = Math.sin(A), w = x => Math.max(.001, Math.min(pw, pw * x + pw * .3 * sA));
+        shR.visible = cA > -.2 && R.visible; shR.scale.x = w(Math.max(0, cA)); shR.material.opacity = .55 * sA; shR.position.z = r + .0006;
+        shL.visible = cA < .2 && Lp.visible; shL.scale.x = -w(Math.max(0, -cA)); shL.material.opacity = .55 * sA; shL.position.z = l + .0006; }   // (the leaf lifts off one stack and lands on the other)
+      if (s >= 1) { st.k += a.d; st.anim = null; leaf.visible = false; shR.visible = shL.visible = false; st.set();
+        if (st.rewind) { if (st.k > 0) flip(-1, true); else { st.rewind = false; st.shutAgain = true; } }   // closing: the next page back, until it is shut
+        if (!st.anim) st.done?.(); }
     };
     st.set(); return st;
   }
@@ -2381,7 +2464,11 @@ export class Museum {
       face.position.z = .0004; m.add(face);
       const body = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, B.thick), [edge, edge, edge, edge, cov, cov]); body.position.z = -B.thick / 2; m.add(body);
     });
-    return { k: 0, K: 0, anim: null, turn: () => false, update() {} };
+    // (2026-12-10, his call) nothing to turn: a click only looks down from above for 5 s, then the camera comes back
+    const st = { k: 0, K: 0, anim: null, peek: 0 };
+    st.turn = d => { if (d < 0) return false; if (!st.reading) this._fastCam = performance.now(); st.reading = true; st.peek = performance.now(); return true; };
+    st.update = () => { if (st.peek && performance.now() - st.peek > 5000) { st.peek = 0; st.reading = false; } };
+    return st;
   }
   pressFold(bk, load, FS) {   // Donut Protocol: the fold-out opens on the lectern the way it opens in the hand:
     // the Welcome flap lifts to the Donuts header, the pink "Don't open" tab drops, then the doors swing out, right, then left
@@ -2399,17 +2486,20 @@ export class Museum {
     const tp = pivot(1600, 1270, .0045, card('top_in.png', W, H, true, null, 0, H / 2), card('top_out.png', W, H, true, 'x', 0, H / 2));
     const at = k => [k >= 1 ? 0 : Math.PI, k >= 2 ? Math.PI : 0, k >= 3 ? Math.PI : 0, k >= 4 ? -Math.PI : 0];   // top, pink, right door, left door
     const apply = v => { tp.rotation.x = v[0]; pk.rotation.x = v[1]; dr.rotation.y = v[2]; dl.rotation.y = v[3]; };
-    const st = { k: 0, K: 4, anim: null };
+    const st = { k: 0, K: 4, anim: null, rewind: false };
+    const go = (nk, ms) => { st.anim = { t0: performance.now(), a: at(st.k), b: at(nk), nk, ms }; this.pressTurned(st); };
     st.turn = d => {
-      if (st.anim) return true;
+      if (st.anim || st.rewind) return true;
+      st.shutAgain = false;
+      if (d > 0 && st.k >= st.K) { st.rewind = true; go(st.k - 1, 600); return true; }   // (2026-12-10, his call) fully open: it folds shut again, flap by flap, like the books
       const nk = st.k + d; if (nk < 0 || nk > st.K) return false;
-      st.anim = { t0: performance.now(), a: at(st.k), b: at(nk), nk }; this.pressTurned(st); return true;
+      go(nk, 1100); return true;
     };
     st.update = () => {
       const a = st.anim; if (!a) return;
-      const s = clamp((performance.now() - a.t0) / 1100, 0, 1), e = ease(s);
+      const s = clamp((performance.now() - a.t0) / a.ms, 0, 1), e = ease(s);
       apply(a.a.map((v, j) => v + (a.b[j] - v) * e));
-      if (s >= 1) { st.k = a.nk; st.anim = null; st.done?.(); }
+      if (s >= 1) { st.k = a.nk; st.anim = null; if (st.rewind) { if (st.k > 0) go(st.k - 1, 600); else { st.rewind = false; st.shutAgain = true; } } if (!st.anim) st.done?.(); }
     };
     apply(at(0)); return st;
   }
@@ -2589,7 +2679,7 @@ export class Museum {
       const bulb = hm(new THREE.SphereGeometry(.03, 18, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff3d8').multiplyScalar(1.8), toneMapped: false }), -.02); bulb.scale.y = 1.15;
       { this._beamA ||= textTexture((c, w, h) => { const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#fff'); gr.addColorStop(.5, '#555'); gr.addColorStop(1, '#000'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, 8, 128);   // (2026-11-29) the beam: a faint cone of warm light from the shade down to the desk
         const beam = new THREE.Mesh(new THREE.CylinderGeometry(.075, .3, .5, 28, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd9a0', alphaMap: this._beamA, transparent: true, opacity: .1, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
-        beam.position.y = -.31; beam.renderOrder = 3; beam.raycast = () => {}; head.add(beam); }
+        beam.position.y = -.31; beam.renderOrder = 3; beam.raycast = () => {}; beam.visible = false; }   // (2026-12-10: the cone washed over the book; built but never shown, so nothing recompiles)
       const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.softTex(), color: '#ffd59a', transparent: true, opacity: .4, depthWrite: false, blending: THREE.AdditiveBlending })); gl.scale.set(.26, .26, 1); gl.position.y = -.08; head.add(gl);
       // the cable: out of the head, looping down along the arm and off the back of the desk
       const hw = p2.clone().add(aim.clone().multiplyScalar(-.1));
@@ -2862,11 +2952,20 @@ export class Museum {
   markEntry() { if (this.entryReady) return; this.entryReady = true; this.mark('entry'); this.ui.progress && this.ui.progress(1);
     for (const k of ['rot', 'packaging']) for (const m of this.bakedMats?.[k] || []) if (m.userData.loaded) { m.userData.fade = 1; m.color.copy(m.userData.gain).multiplyScalar(m.userData.k ?? 1); }   // (2026-11-30) the Rotunda's and Hall 01's light at full from the first frame: the floor showed dark, then faded in, during the descent
     const q = this._afterEntry?.splice(0) || []; const next = () => { if (this._descending) return setTimeout(next, 300); const f = q.shift(); if (!f) return; f(); setTimeout(next, 250); }; setTimeout(next, 400); }   // (what waited for Enter resumes one thing at a time: all at once stuttered the descent)
+  async upgradeRot() {   // (2026-12-10) the Rotunda's full-size light, swapped in while you stand still (laptops on the full tier)
+    const t = this._rotShell; if (!t || this._rotUp) return; this._rotUp = true;
+    while (!this.entered || this._descending) await new Promise(r => setTimeout(r, 500));
+    await this.whenStill(); ROT_FULL = true;
+    this.ktx2.load(ktxUrl(this._rotShellP), async ct => { await this.whenStill(); adoptKTX(t, ct); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); try { this.renderer.initTexture(t); } catch (e) {} }, undefined, () => {});
+  }
+  whenStill() {   // (2026-12-10) before Enter: at once. Inside: wait until the visitor has stood still at a stop for 1.5 s, not in the descent
+    return new Promise(res => { const chk = () => { if (!this.entered) return res(); const J = this.journey; if (!this._descending && J && J.seek == null && Math.abs(J.v || 0) < .05 && performance.now() - (this._still || 0) > 1500) res(); else setTimeout(chk, 300); }; chk(); });
+  }
   afterEntry() { return new Promise(res => (this.entryReady || this.allReady) ? res() : (this._afterEntry ||= []).push(res)); }
   checkEntry() {   // (2026-11-29, his call: under 15 s anywhere) Enter lights once the Rotunda and Hall 01 are complete: their light, their pictures, their packages compiled. The later halls finish behind, long before anyone can walk there
     const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded && !x.map?.userData?.real)); };   // (the Rotunda's light really in, not its stand-in colour)
     this._entryWhy = { ready: !!this.ready, cases: !!this._casesDone, first: this._firstLeft || 0, rot: done('rot'), pack: done('packaging'), t: Math.round(performance.now()) };
-    if (this.entryReady || !this.ready || !this._casesDone || (this._firstLeft || 0) > 0) return;
+    if (this.entryReady || !this.ready || !(this._casesDone || (this._firstDone && this._entryCompiled)) || (this._firstLeft || 0) > 0) return;
     if (!done('rot') || !done('packaging')) return;
     this.markEntry(); this._entryResolve?.();
   }
@@ -3034,12 +3133,13 @@ export class Museum {
         const b = new THREE.Box3().setFromObject(m), s = b.getSize(new THREE.Vector3());
         const k = Math.min((model === 'cheese_open' ? .86 : .7) / Math.max(s.x, s.z), .78 / s.y, model === 'matches' ? 7 : 4.5);
         m.scale.setScalar(k); m.rotation.y = side * .5;
-        if (model === 'matches') { m.rotation.set(-1.0, 0, 0); m.position.set(0, .15, .05); }   // the flat pocket box leans up like it sits on a stand, label to the visitor
+        if (model === 'matches') { m.rotation.set(Math.PI / 2 - .1, 0, 0); m.position.set(0, .135, 0);   // (2026-12-10, his OK) the case turns, so the box STANDS on its long edge, leaning back a touch: both labels stay upright all the way round
+          m.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(mt => { const t = mt.map; if (t && mt.userData.matchBack) { t.center.set(.5, .5); t.rotation = Math.PI; t.updateMatrix(); } }); }); }
         // where the package really is (for the camera and the focus): its middle, and whether it is a flat one to look down on
         const hgt = model === 'matches' ? .3 : s.y * k;
         holder.userData.mid = new THREE.Vector3(0, hgt / 2 + (model === 'matches' ? .05 : 0), 0); holder.userData.flat = hgt < .3;
         m.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false;
-          [].concat(o.material).forEach(mt => { if ('envMap' in mt) { mt.envMap = this.caseEnv; mt.envMapIntensity = 1.25; mt.needsUpdate = true; } }); } });
+          [].concat(o.material).forEach(mt => { if ('envMap' in mt) { mt.envMap = this.caseEnv; mt.envMapIntensity = model === 'cheese_open' ? .7 : 1.25; mt.needsUpdate = true; } }); } });   // (the cheese's pale board glared at full studio light)
         holder.add(m);
       } catch (e) { console.warn('case model', model, e); }
       await new Promise(r => setTimeout(r, 30));   // a breath between packages: no long freeze
@@ -3310,7 +3410,7 @@ export class Museum {
       if (isRot) rotLeft = (rotLeft || 0) + 1;
       const pre = isRot && this._pre?.find(i => i.src.includes(`/bake_${o.name}.`));   // the Rotunda's light was already downloading: use that copy (asking again fetched every byte twice)
       let tex; const bp = `assets/museum/bake_${o.name}.jpg`, kb = !!(this.ktx2 && KTX.has(bp));
-      if (kb && isRot) { tex = new THREE.Texture();   // the Rotunda's light as KTX2
+      if (kb && isRot) { tex = new THREE.Texture(); if (o.name === 'rot_shell' && !DEVICE.mobile) { this._rotShell = tex; this._rotShellP = bp; }   // the Rotunda's light as KTX2
         this.ktx2.load(ktxUrl(bp), ct => { adoptKTX(tex, ct); tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); try { this.renderer.initTexture(tex); } catch (e) {} if (--rotLeft <= 0) this.openGate(); }, undefined,
           () => { const t2 = this.loader.load(bp, t => { tex.image = t.image; tex.needsUpdate = true; try { this.renderer.initTexture(tex); } catch (e) {} if (--rotLeft <= 0) this.openGate(); }, undefined, () => this.openGate()); }); }
       else if (pre) { tex = new THREE.Texture(); preJobs.push(new Promise(res => { const done = () => { tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();   // (set before the upload: an already-loaded image arrives at once, before the lines below run)
@@ -3356,6 +3456,7 @@ export class Museum {
       if (o.name.startsWith('editorial_') && artIn('editorial')) o.material.color.multiply(floor ? new THREE.Color(.95, .74, .52) : new THREE.Color(.9, .78, .62));   // a reading room after hours: warm walls, a honey floor
       if (floor && !o.name.startsWith('rot_')) o.material.color.multiplyScalar(.68);   // grey concrete should read grey, not white
       if (o.name.startsWith('backroom_') && !floor) o.material.color.multiplyScalar(1.6);   // (2026-11-29, his ask) the Blender room's walls read too dark after the re-bake
+      if (o.name.startsWith('identity_') && artIn('identity') && !o.name.includes('lanterns')) o.material.color.multiply(IDENTITY_DUSK);   // (2026-12-10) Hall 02 at golden dusk
       if (o.name.includes('lanterns')) o.material.color.multiply(new THREE.Color(1.22, 1.08, .9));   // paper lanterns: a warm glow
       else if (!floor) o.material.color.multiply(new THREE.Color(.93, .89, .84));   // walls: warm greige, never paper-white
       this.floorDetail(o.name, o.material);   // real floor surfaces (marble, oak, terrazzo, concrete) tiled over the baked light
@@ -3386,7 +3487,7 @@ export class Museum {
         await this.makeCaseEnv();   // (the vitrines' studio light: 1.3 s of drawing, made now rather than after you're in)
         // every room's shaders, compiled in parallel and awaited BEFORE entry: compiling after entry froze the walk 3-5 s (measured)
         for (const g of [...Object.values(this.halls || {}).sort((a, b) => a.def.k - b.def.k).map(h => h.group), this.backroom?.group].filter(Boolean)) await this.compileQuiet(g);
-        this.mark('compiled'); })();   // (entry waits for everything: whatever is left until after entry freezes the walk, measured. The Enter button lights at allReady)
+        this.mark('compiled'); this._entryCompiled = true; this.checkEntry?.(); })();   // (entry waits for everything: whatever is left until after entry freezes the walk, measured. The Enter button lights at allReady)
     };
     if (preJobs.length) Promise.all(preJobs).then(() => { if (rotLeft <= 0) this.openGate(); if (!THREE.DefaultLoadingManager.itemsLoading) THREE.DefaultLoadingManager.onLoad(); else setTimeout(() => THREE.DefaultLoadingManager.onLoad(), 0); });   // the preloaded Rotunda light is in: carry on (it never went through the loading manager, so its 'all loaded' would not come)
     const startHalls = () => {
@@ -3396,31 +3497,32 @@ export class Museum {
       (async () => {
         this.prepAdd(4);
         await this.readyP; await new Promise(r => setTimeout(r, 200));
-        await this.fillCases(); this.mark('cases'); this.queueAllTextures(); this.prepTick(); await this.compileOnly((this.caseQueue || []).map(q => q.holder)); this.prepTick();   // just the new packages' shaders, in parallel
-        if (this.slowNet) this.afterEntry().then(() => this.fillDesk()).then(() => this.compileOnly([this.castle].filter(Boolean))).catch(() => {}); else await this.fillDesk();   // (a slow line: the castle and the lounge's things just after Enter)
+        await this.fillCases(); this.mark('cases'); this.queueAllTextures(); this.prepTick(); await this.compileOnly((this.caseQueue || []).map(q => q.holder)); this.prepTick();
+        this._firstDone = true; this._firstResolve(); this.checkEntry();   // (2026-12-10, his call: the loader in 12-14 s, never over 20 s on a slow line) Hall 01 complete: Enter may light; the rest keeps coming in behind   // just the new packages' shaders, in parallel
+        if (this.slowNet) this.afterEntry().then(() => this.fillDesk()).then(() => this.compileOnly([this.castle, ...(this.castleBase || [])].filter(Boolean))).catch(() => {}); else { await this.whenStill(); await this.fillDesk(); }   // (a slow line: the castle and the lounge's things just after Enter)
         this.mark('desk'); this.prepTick();
         await this.compileOnly([this.rotundaBenches(), ...this.ceilingTracks()]); this.mark('benches');   // (2026-11-29) curved leather benches between the Rotunda's arches
         this.mergeExtras();   // the Rotunda's halo, the castle and the back room's still props: one mesh per finish (~200 fewer draws), before anything is compiled or rehearsed
         { const its = this.desk?.items || []; its.forEach(it => { it.mesh.visible = true; if (it.ghost) it.ghost.visible = true; });   // the desk's things show as ghosts until you've seen their hall: prepare the solid ones too (they froze the room ~1.5 s on arrival)
-          await this.compileOnly([this.desk?.group, this.castle].filter(Boolean)); this.desk?.setVisited(this.visited); }
+          await this.compileOnly([this.desk?.group, this.castle, ...(this.castleBase || [])].filter(Boolean)); this.desk?.setVisited(this.visited); }
         this.prepTick();   // the Blender hall too
         { const done = k => { const m = this.bakedMats?.[k]; return !!(m && m.length && m.every(x => x.userData.loaded)); }, tw = performance.now();   // (2026-11-30) the Rotunda's and Hall 01's floor shine captured before Enter: without it the floor showed dark in the descent
           try { await Promise.race([this.slowNet ? (async () => { while (!this._firstBakeDone) await new Promise(r => setTimeout(r, 100)); })() : this._bakesP, new Promise(r => setTimeout(r, 20000))]); } catch (e) {}   // (2026-11-30: every hall's light before Enter: through the arches the halls showed their walls and floors arriving)
-          try { await this.captureProbes(); this._probesDone = true; } catch (e) {}
-          try { await this.preWalk('rest'); this._restDone = true; } catch (e) {} }   // (every stop rehearsed behind the loader again: run after Enter it froze the descent for 1-1.6 s)
+          await this.whenStill(); try { await this.captureProbes(); this._probesDone = true; } catch (e) {}
+          await this.whenStill(); try { await this.preWalk('rest'); this._restDone = true; } catch (e) {} }   // (every stop rehearsed behind the loader again: run after Enter it froze the descent for 1-1.6 s)
         this._casesDone = true;   // (the heavy one-off building all done: Enter can light once Hall 01's pictures and light are in)
         { const tc = performance.now(), iv = setInterval(() => { this.checkEntry(); if (!this.entryReady && performance.now() - tc > 25000 && ((this.bakedMats?.rot || []).every(x => !x.map?.userData?.real) || performance.now() - tc > 60000)) { console.warn('[NavGod] entry forced', JSON.stringify(this._entryWhy)); this.markEntry(); } if (this.entryReady || this.allReady) clearInterval(iv); }, 250); }   // (a safety net: never held for ever)
         await this._entryP;   // (the way in first)
         // CenterPiece (its page parse blocks ~0.6 s) starts loading now, alongside the bakes and the floors' shine, not after them (~2 s sooner to Enter; laptops; phones load it on the flight in)
-        const cpGo = !this.entered && !this.entryReady && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading && !this.slowNet, cpP = cpGo ? (this._cpLoading = true, Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
+        const cpGo = !this.entered && LOOM && this.ui.centerpiece && !DEVICE.mobile && !this._cpLoading, cpP = cpGo ? (this._cpLoading = true, this.prepAdd(), Promise.race([Promise.resolve().then(() => this.ui.centerpiece.preload()).catch(() => {}), new Promise(res => setTimeout(res, 15000))])) : null;
         await this._bakesP; this.mark('bakes');
         if (this.entryReady && !this.allReady) { this.queueAllTextures(); const tq = performance.now(); while ((this._upQ?.length || 0) > 0 && performance.now() - tq < 12000) await new Promise(r => setTimeout(r, 150)); }   // (after Enter: every picture up through the gentle queue first, so the floors' shine capture takes milliseconds, not a 1.4 s freeze)
-        if (!this._probesDone) await this.captureProbes();   // the floors' shine: each room seen once, with its own light in
-        if (!this._restDone) await this.preWalk('rest');   // then a quiet rehearsal of the rest of the walk (after the visitor is in: one still moment at a time)
+        if (!this._probesDone) { await this.whenStill(); await this.captureProbes(); }   // the floors' shine: each room seen once, with its own light in
+        if (!this._restDone) { await this.whenStill(); await this.preWalk('rest'); }   // then a quiet rehearsal of the rest of the walk (after the visitor is in: one still moment at a time)
         // CenterPiece (its page parse blocks ~0.6 s) loads now too, behind the loading screen (laptops; phones load it on the flight in)
         this._upFast = true;
-        if (cpP) { await cpP; await new Promise(res => setTimeout(res, 300)); this.ui.centerpiece.sleep?.(this.state !== 'centerpiece'); this.mark('centerpiece'); }
-        this.prepPart(); this.cpWhenStill(); })();
+        if (cpP) { await cpP; await new Promise(res => setTimeout(res, 300)); this.ui.centerpiece.sleep?.(this.state !== 'centerpiece'); this.mark('centerpiece'); this.prepTick(); }   // (2026-12-06: always before Enter, and counted: skipped, it loaded at the first work you stopped at, a 1.2 s freeze on the low tier)
+        this.prepPart(); this.cpWhenStill(); this.upgradeRot(); })();
     };
     setTimeout(startHalls, 6000);   // in case everything was already cached
     this.ui.loaded && this.ui.loaded();
@@ -3477,7 +3579,7 @@ export class Museum {
   exhibitPose(o) {
     const u = o.userData, hall = this.halls[u.hallId];
     if (u.endPose) { const g = hall.group; g.updateMatrixWorld(); const look = g.localToWorld(new THREE.Vector3(0, 3.0, hall.L / 2 - .2));   // the hills: from mid-runway, the last models walking toward you
-      return { pos: g.localToWorld(new THREE.Vector3(-.5, EYE + .05, .7)), look, focus: look.clone(), zoom: null }; }
+      return { pos: g.localToWorld(new THREE.Vector3(-.4, EYE + .2, -1.4)), look, focus: look.clone(), zoom: null }; }   // (2026-12-10: stepped back, so the root bridge frames the hills instead of filling the view)
     if (u.pose) { const g = hall.group; g.updateMatrixWorld(); const P = u.pose, look = g.localToWorld(new THREE.Vector3(P[3], P[4], P[5]));   // a set point on the runway walk (or a reading stop)
       return { pos: g.localToWorld(new THREE.Vector3(P[0], P[1], P[2])), look, focus: look.clone(), zoom: u.zoom || null }; }
     if (u.runway) { const g = hall.group; g.updateMatrixWorld(); const look = g.localToWorld(new THREE.Vector3(0, 2.05, hall.L / 2 - .4));
@@ -3543,27 +3645,75 @@ export class Museum {
     if (dirn < 0) return [...holds].reverse().find(n => n.d < s - .3) || holds[0];
     return holds.reduce((b, n) => Math.abs(n.d - s) < Math.abs(b.d - s) ? n : b, holds[0]);
   }
-  seekTo(node) {   // and how briskly: a glide that turns a lot goes slower, so the turn stays near ~120° a second at most (a person turning round)
-    if (!node) return; const J = this.journey; J.seek = node.d; J.nearT = 0; this.ui.walked?.(); this.navLabels(node.d);
+  seekTo(node, step) {   // and how briskly: a glide that turns a lot goes slower, so the turn stays near ~120° a second at most (a person turning round)
+    if (!node) return; const J = this.journey;
+    if (this._short) { this._shortNext = node; return; }   // (a click while going round: taken when you get there)
+    if (!step && this.shortcutTo(node)) return;   // (2026-12-09) far rooms: out to the Rotunda, round, and in; not the whole walk
+    J.seek = node.d; J.nearT = 0; this.ui.walked?.(); this.navLabels(node.d);
     try { sessionStorage.setItem('ng-at', JSON.stringify({ d: node.d, t: Date.now() })); } catch (e) {}   // where you were: a phone that reloads the page (out of memory) puts you back here
     let turn = 0, prev = null; for (let k = 0; k <= 24; k++) { const at = this.journeyAt(J.s + (node.d - J.s) * k / 24), v = at.look.clone().sub(at.pos), y = Math.atan2(v.x, v.z);
       if (prev != null) turn += Math.abs(Math.atan2(Math.sin(y - prev), Math.cos(y - prev))); prev = y; }
     J.seekW = clamp(217 / Math.max(1, THREE.MathUtils.radToDeg(turn)), 1.1, 2.7);   // the spring's peak turn rate ~ 1.5 · turn · w / e: about 120° a second at most
   }
+  /* (2026-12-09, his call) a jump to another room (the map, an arch, the index) used to WALK there, past every work of every hall
+     in between. Now: out of the room you are in to the Rotunda, turn round it the short way (like the closing credits do), then in.
+     Only when the walk would cross a third room; the next stop or the next room is still walked. */
+  roomOfNode(n) { return !n ? null : n.place === 'rotunda' ? (n.facing || null) : n.place; }
+  shortcutTo(node) {
+    const J = this.journey; if (!J || !J.on || J.off || this.busy || this._creditsOn) return false;
+    const nodes = J.nodes, iNow = nodes.reduce((b, n, i) => Math.abs(n.d - J.s) < Math.abs(nodes[b].d - J.s) ? i : b, 0), iT = nodes.indexOf(node); if (iT < 0) return false;
+    const cur = this.roomOfNode(nodes[iNow]), tgt = this.roomOfNode(node);
+    const [lo, hi] = iNow < iT ? [iNow, iT] : [iT, iNow];
+    let holds = 0; for (let i = lo + 1; i < hi; i++) if (nodes[i].hold) holds++;
+    if (!holds) return false;                                                           // nothing to pass on the way: just walk
+    if (node.place !== 'rotunda' && node.place === nodes[iNow].place) return false;    // another work in the room you are in: walk to it
+    this._shortGo(node, nodes[iNow], tgt); return true;
+  }
+  async _shortGo(node, from, tgt) {
+    const J = this.journey, H = .22, here = this.camera.position.clone(), l0 = this.camLookPoint();
+    const angOf = id => id === 'backroom' ? this.backroom.a : this.halls[id]?.a;
+    const F = node.place === 'rotunda' ? node : J.nodes.find(n => n.facing === tgt) || node;   // the stop in the Rotunda facing where you are going
+    const aT0 = F.kind === 'heart' ? Math.atan2(F.pos.x, F.pos.z) : angOf(tgt) ?? Math.atan2(F.pos.x, F.pos.z);
+    const a0 = Math.atan2(here.x, here.z); let aT = aT0; while (aT - a0 > Math.PI) aT -= Math.PI * 2; while (a0 - aT > Math.PI) aT += Math.PI * 2;   // the short way round
+    J.off = true; this._short = true; this.ui.walked?.(); this.navLabels(F.d); this.ui.atHeart?.(false);
+    this.setHover?.(null); this.state = 'travel'; this.exhibitObj = null; this.ui.exhibit?.(null); this.ui.place('travel', 'rotunda', 'The Rotunda', '');   // (the work's name and case study go as you leave it)
+    try {
+      // 1. out: from inside a room, back through its arch into the Rotunda (or, already in the Rotunda, just settle onto the ring)
+      const inside = Math.hypot(here.x, here.z) > R - .5, start = this.ringPose(a0, H);
+      if (inside) { const door = dir(a0).multiplyScalar(R + 1.6).setY(EYE), lookOut = dir(a0).multiplyScalar(R - 6).setY(EYE * .95);
+        await this.travel(1700, s => { const t = ease(s); this.setCam(this.bezier(here, door, start.pos, t), s < .55 ? l0.clone().lerp(lookOut, smooth(s / .55)) : lookOut.clone().lerp(start.look, smooth((s - .55) / .45))); }); }
+      else await this.travel(900, s => { const t = ease(s); this.setCam(here.clone().lerp(start.pos, t), l0.clone().lerp(start.look, smooth(t))); });
+      // 2. round the ring to the room you asked for
+      const ms = Math.abs(aT - a0) < .05 ? 1 : clamp(Math.abs(aT - a0) / STEP * 750, 900, 2600);
+      await this.travel(ms, s => { const p = this.ringPose(a0 + (aT - a0) * ease(s), H); this.setCam(p.pos, p.look); });
+      // 3. onto its stop in the Rotunda (and, for a work inside, the walk carries on from there: only that room)
+      const p1 = this.ringPose(aT, H);
+      await this.travel(800, s => { const t = ease(s); this.setCam(p1.pos.clone().lerp(F.pos, t), p1.look.clone().lerp(F.look, smooth(t))); });
+    } finally {
+      J.s = F.d; J.v = 0; J.gv = 0; J.seek = null; J.off = false; J.arrived = performance.now(); this._short = false;
+    }
+    const q = this._shortNext; this._shortNext = null;
+    if (q && q !== node) return this.seekTo(q);
+    if (F !== node) this.seekTo(node, true); else { this.navLabels(J.s); this.ui.arrived?.(); }
+  }
   journeyStep(dirn, queue) {   // to the next (or previous) stop. Scroll and swipe go from where the camera IS; buttons and keys may queue one stop ahead
     this.zoomReset?.();   // (a pinch-zoom on a phone ends when you walk on)
     const J = this.journey, moving = J.seek != null, back = moving && Math.sign(J.seek - J.s) !== dirn;
-    if (moving && back) return this.seekTo(this.holdIndex(J.s - dirn * .3, dirn));   // reversing mid-glide: the stop just behind the camera
+    if (moving && back) return this.seekTo(this.holdIndex(J.s - dirn * .3, dirn), true);   // reversing mid-glide: the stop just behind the camera
     const near = moving && Math.abs(J.seek - J.s) < .25;   // the last few cm of an arrival count as arrived
     let from = near ? J.seek : J.s;
     if (moving && !near) { if (!queue || this.holdIndex(J.s, dirn).d !== J.seek) return; from = J.seek; }   // (one queued stop at most)
     if (dirn > 0 && from >= J.total - .05) return this.endHint();   // the heart never opens from a scroll: only a click, the button or Enter
-    this.seekTo(this.holdIndex(from, dirn));
+    this.seekTo(this.holdIndex(from, dirn), true);
   }
   navLabels(s) {   // where the Back and Next arrows lead from stop s (written under them)
     const J = this.journey; if (!J || !this.ui.navLabels) return;
     const nx = this.holdIndex(s, 1), pv = this.holdIndex(s, -1);
     this.ui.navLabels(pv && pv.d < s - .3 ? pv : null, nx && nx.d > s + .3 ? nx : null, s >= J.total - .05);
+    // (2026-12-09, his call) the dim and the Enter pill begin at the FIRST view of the heart, and stay on as you step closer
+    // (walking there from further back: they wait until you arrive)
+    const h0 = J.nodes.find(n => n.kind === 'heart' && n.hold)?.d ?? J.total, inHeart = d => d >= h0 - .05;
+    this.ui.atHeart?.(!!this.heartOpen && inHeart(s) && (J.seek == null || inHeart(J.s + .3)) && !this._short && !this._creditsOn);
   }
   endHint() {   // at the last stop: say how to go in (once every few seconds), instead of going in
     const now = performance.now(); if (now - (this._endHintT || 0) < 4000) return; this._endHintT = now;
@@ -3627,7 +3777,8 @@ export class Museum {
     { const sn = J.seek == null && this.journey.nodes.find(n => n.seat && Math.abs(n.d - J.s) < .3);   // (2026-11-30) on the sofa: turn your head right round to the bar or the decks
       if (sn) { const yaw = -this.lookOff.x / .14 * 1.05, pit = this.lookOff.y / .07 * .25, d = at.look.clone().sub(at.pos);
         d.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); d.y += pit * d.length(); this.goalLook.copy(at.pos).add(d); } }
-    { const rb_ = this.atBook; if (rb_?.reading && rb_.readL && J.seek == null) { rb_.hallG.updateMatrixWorld(); this.goalPos.copy(rb_.hallG.localToWorld(new THREE.Vector3(...rb_.readL[0]))); this.goalLook.copy(rb_.hallG.localToWorld(new THREE.Vector3(...rb_.readL[1]))); } }
+    { const rb_ = this.atBook; if (rb_?.reading && rb_.readL && (J.seek == null || Math.abs(J.seek - J.s) < .25)) {   // (also in the last few cm of arriving: the glide's slow settle held the top view back)
+      rb_.hallG.updateMatrixWorld(); this.goalPos.copy(rb_.hallG.localToWorld(new THREE.Vector3(...rb_.readL[0]))); this.goalLook.copy(rb_.hallG.localToWorld(new THREE.Vector3(...rb_.readL[1]))); } }
     // what place are we in?
     const n = at.near, close = n.pos.distanceTo(at.pos) < .7;
     let state = 'rotunda', place = 'rotunda';
@@ -3635,7 +3786,7 @@ export class Museum {
     else if (at.a.kind === 'hall' || at.a.kind === 'exhibit' || at.b.kind === 'exhibit') { state = 'hall'; place = at.a.place !== 'rotunda' ? at.a.place : at.b.place; }
     else if (n.kind === 'backroom' && close) { state = 'backroom'; place = 'backroom'; }
     const key = state + ':' + place + ':' + (state === 'exhibit' ? n.work : state === 'backroom' ? (n.sign || '') : '');
-    { const bk = (state === 'exhibit' && n.obj?.userData.book) || null; if (bk !== this.atBook) { if (this.atBook) this.atBook.reading = false; this.atBook = bk; this.ui.pages?.(bk); } }
+    { const bk = (state === 'exhibit' && n.obj?.userData.book) || null; if (bk !== this.atBook) { if (this.atBook) { this.atBook.reading = false; this.atBook.shutAgain = false; } this.atBook = bk; this.ui.pages?.(bk); } }
     { const rp = !!(state === 'exhibit' && n.obj?.userData.player); if (rp !== !!this.atPlayer) { this.atPlayer = rp; this.ui.records?.(rp); } }   // Hall 05: the record picker at the turntable
     if (key !== J.lastKey) {
       J.lastKey = key;
@@ -3664,7 +3815,7 @@ export class Museum {
   }
   journeyEnd() {
     if (this.heartOpen) { this.journey.off = true; this.state = 'rotunda'; this.enterHeart(); }
-    else this.ui.toast && this.ui.toast(`The heart opens once you\u2019ve seen every hall. ${this.hallsSeen.size} of ${HALLS.length} so far.`);
+    else this.ui.toast && this.ui.toast('CenterPiece opens once you\u2019ve been to After Hours.');
   }
 
   /* =========================================================
@@ -3765,6 +3916,8 @@ export class Museum {
     addEventListener('keydown', e => {
       const k = e.key;
       if (this.journey?.on && !this.journey.off && !this.paused) {
+        { const bk = this.atBook, d = k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0;   // (2026-12-10) at a book, ← → turn its pages; once it's read and shut again (or back on its cover), they walk on
+          if (bk && d && bk.mode !== 'covers' && (d > 0 ? !bk.shutAgain : bk.k > 0 || bk.anim)) { e.preventDefault(); bk.turn(d); return; } }
         if (['ArrowUp', 'ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); this.navStep(1); }   // up / right: forward
         if (['ArrowDown', 'ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); this.navStep(-1); }       // down / left: back
         if (k === 'Enter' && this.journey.seek == null && this.journey.s >= this.journey.total - .05) this.journeyEnd();   // at the heart: Enter goes in
@@ -3808,7 +3961,7 @@ export class Museum {
     const ho = this.hovered, st = ho?.userData.book;
     if (st && this.state === 'exhibit' && this.exhibitObj === ho) {   // say what a click will do
       const d = st.mode === 'covers' ? 1 : this.bookSide(ho), last = st.k >= st.K, first = st.k <= 0;
-      this.ui.hover(d > 0 ? (last || st.mode === 'covers' ? 'Read the case study →' : st.mode === 'fold' ? 'Open the next flap →' : 'Turn the page →') : (first ? '' : '← Back a page'), true);
+      this.ui.hover(d > 0 ? (st.mode === 'covers' ? 'Look closer' : st.mode === 'fold' ? (last ? 'Fold it shut →' : 'Open the next flap →') : last ? 'Close the book →' : 'Turn the page →') : (first ? '' : '← Back a page'), true);
     }
   }
   setHover(o) {
@@ -3819,7 +3972,7 @@ export class Museum {
     if (!o) { this.ui.hover(null, false); if (this.state === 'hall') this.butterfly.forget(); return; }
     const u = o.userData;
     if (u.type === 'arch') { u.mat.color.set('#ff2a1a').multiplyScalar(2.6); this.ui.hover(u.hall === BACKROOM ? 'Enter · 06 After Hours' : `Enter · ${u.hall.num} ${u.hall.title}`, true); }
-    if (u.type === 'heart') this.ui.hover(this.heartOpen ? 'Enter CenterPiece · the heart' : 'CenterPiece · sealed until the halls are seen', true);
+    if (u.type === 'heart') this.ui.hover(this.heartOpen ? 'Enter CenterPiece · the heart' : 'CenterPiece · opens after After Hours', true);
     if (u.type === 'record') { this.ui.hover(this.recordPlayer?.k === u.k ? `${u.title} · playing` : `Play ${u.title}`, true); return; }
     if (u.type === 'work' && u.book && this.exhibitObj === o && this.state === 'exhibit') return;   // the open book: its label is set by the hover
     if (u.type === 'work') {
@@ -3846,7 +3999,7 @@ export class Museum {
   bookSide(o) { if (!this.hoverPoint) return 1; return o.worldToLocal(this.hoverPoint.clone()).x < 0 ? -1 : 1; }
   bookClick(o) {
     const st = o.userData.book, d = st.mode === 'covers' ? 1 : this.bookSide(o);
-    if (!st.turn(d) && d > 0) dispatchEvent(new CustomEvent('navgod-open-work', { detail: o.userData.id }));
+    st.turn(d);   // (2026-12-10) a click on a work only turns, folds or looks closer; the case study is its own button
   }
   click() {
     if (this.busy) return;
@@ -3930,10 +4083,12 @@ export class Museum {
   springCam(dt) {
     const step = (cur, vel, goal, w) => {
       const k = w * w, c = 2 * w, tmp = new THREE.Vector3();
-      for (let i = 0; i < 2; i++) { tmp.subVectors(goal, cur).multiplyScalar(k).addScaledVector(vel, -c); vel.addScaledVector(tmp, dt / 2); cur.addScaledVector(vel, dt / 2); }
+      const n = w > 14 ? 8 : 2;   // (a stiff spring needs smaller steps to stay smooth on a slow frame)
+      for (let i = 0; i < n; i++) { tmp.subVectors(goal, cur).multiplyScalar(k).addScaledVector(vel, -c); vel.addScaledVector(tmp, dt / n); cur.addScaledVector(vel, dt / n); }
     };
-    step(this.camera.position, this.velPos, this.goalPos, this.travelFn ? 13 : 7);
-    step(this.lookCur, this.velLook, this.goalLook, this.travelFn ? 12 : 6);
+    const fast = this._fastCam && performance.now() - this._fastCam < 900;   // (over the book: a quick ~0.25 s move into the reading view)
+    step(this.camera.position, this.velPos, this.goalPos, fast ? 24 : this.travelFn ? 13 : 7);
+    step(this.lookCur, this.velLook, this.goalLook, fast ? 22 : this.travelFn ? 12 : 6);
     this.camera.lookAt(this.lookCur);
   }
   camLookPoint() { return this.lookCur.clone(); }
@@ -3971,7 +4126,7 @@ export class Museum {
   setPlace(state, place, name, hint) {
     if (state === 'hall' && place) {
       this.hallsSeen.add(place); try { sessionStorage.setItem('ng-halls', JSON.stringify([...this.hallsSeen])); } catch (e) {}
-      if (this.hallsSeen.size >= HALLS.length) this.openHeart();
+      // (2026-12-09, his call) seeing every hall no longer opens it: only reaching After Hours does, halls skipped or not
     }
     if (state === 'backroom') { if (this.journey?.seek == null) this.openHeart(); this.loadCenterPiece(); }   // (gliding through: it opens on arrival, in updateJourney)
     this.state = state; this.place = place;
@@ -3980,7 +4135,19 @@ export class Museum {
   }
 
   /* intro: from the bleeding logo, look down on the veins, then dive in */
-  async introFromMap(ringPx) {
+  /* (2026-12-10, his call) the sunlit picture of the museum from above, laid flat on the floor as a layer over everything: on the way
+     down it turns and zooms with the camera in true perspective, and fades into the real rooms only late in the descent.
+     Built at startup (its shader is compiled with everything else, its texture uploaded before Enter); 2048 px on weaker GPUs. */
+  buildTopPic() {
+    const url = this.gpu?.tier === 'high' && !DEVICE.mobile ? 'assets/museum/topview.webp' : 'assets/museum/topview_m.webp';
+    const t = this.loader.load(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const side = TOP_HALF * 2 * .15;   // (plan units: 100 = 15 m)
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+    m.rotation.x = -Math.PI / 2; m.position.y = .02; m.renderOrder = 9999; m.frustumCulled = false; m.visible = false; m.name = 'topPic';
+    this.scene.add(m); this.topPic = m;
+  }
+  async introFromMap(ringPx, plan) {
+    document.body.classList.add('descending');   // (2026-12-10, his call) the map, arrows and the rest of the HUD wait until you have landed
     this._descending = true;   // (2026-11-30) the held-back loading waits until you have landed: it froze the descent
     // the intro's eye lands exactly on the red room's eye (seen from above); hold so the floor names read; then spiral down
     this.setPlace('map', null, 'NavGod', '');
@@ -3988,12 +4155,20 @@ export class Museum {
     this.nearCut = true;                                             // see into the Rotunda from above: nothing nearer than the ceiling is drawn
     this.fog.density = .006;
     const fovT = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const h0 = ringPx ? (LOOM ? DAIS_Y + .004 : 7.51) + (LOOM ? DAIS_R : CH_R + .35) / ((ringPx / (innerHeight / 2)) * fovT) : 52;   // the eye seen from above: the loom's dais (or the old drum's top)
+    let h0 = ringPx ? (LOOM ? DAIS_Y + .004 : 7.51) + (LOOM ? DAIS_R : CH_R + .35) / ((ringPx / (innerHeight / 2)) * fovT) : 52;   // the eye seen from above: the loom's dais (or the old drum's top)
+    // (2026-12-09, his call) entering through the plan, the credits in reverse: high enough that the paper plan lies exactly on the museum
+    if (plan) { const pxM = (this.ui.planFit?.() || 1) * 100 / R; h0 = clamp((innerHeight / 2) / (pxM * fovT), 40, 180); this.fog.density = .0015; }
+    const fog0 = this.fog.density;
     const a = this.ring.a = angleOf(1); this.ring.h = this.ring.hT = 0; this.ring.snap = a;
     if (this.roomEye) this.roomEye.nextBlink = TIME.value + 9;   // no blink during the handover
     this.setCam(new THREE.Vector3(0, h0, .001), new THREE.Vector3(0, 0, 0), true);
-    this._nearCut = h0 > WALL_H ? Math.max(.1, h0 - 7.7 - .1) : 0;   // (the ceiling cut from the first frame of the hold)
-    await new Promise(r => setTimeout(r, ringPx ? 3800 : 900));
+    this._nearCut = h0 > WALL_H ? Math.max(.1, h0 - topCutY(h0) - .1) : 0;   // (the ceiling cut from the first frame of the hold)
+    const TP = this.topPic;
+    if (plan && TP) { await (plan.held || new Promise(r => setTimeout(r, 700)));
+      TP.visible = true; TP.material.opacity = 1;            // the same picture, now lying in the museum: the paper one dissolves onto it
+      await plan.dissolve(1100); }
+    else if (plan) { await (plan.held || new Promise(r => setTimeout(r, 700))); await plan.dissolve(2600); }   // the paper goes, then the lines: the museum is there beneath them
+    else await new Promise(r => setTimeout(r, ringPx ? 3800 : 900));
     const end = this.ringPose(a, 0);
     await this.travel(6800, s => {
       const e = ease(s);
@@ -4001,15 +4176,18 @@ export class Museum {
       const pos = dir(ang).multiplyScalar(rr).setY(lerp(h0, end.pos.y, e));
       const look = new THREE.Vector3(0, 0, 0).lerp(end.look, smooth(e));
       if (pos.y < WALL_H - .3) { this.ceilings.forEach(c => (c.visible = true)); this.nearCut = false; if (this.lightShaft) this.lightShaft.visible = true; }
-      this._nearCut = pos.y > WALL_H - .3 ? Math.max(.1, (pos.y - 7.7) * Math.abs(look.clone().sub(pos).normalize().y) - .1) : 0;   // (2026-11-30) the ceiling cut done by the camera's near plane: every device, no second shader set (phones saw the white ceiling ring)
-      this.fog.density = lerp(.006, this.baseFog, e);
+      this._nearCut = pos.y > WALL_H - .3 ? Math.max(.1, (pos.y - topCutY(pos.y)) * Math.abs(look.clone().sub(pos).normalize().y) - .1) : 0;   // (2026-11-30) the ceiling cut done by the camera's near plane: every device, no second shader set (phones saw the white ceiling ring)
+      this.fog.density = lerp(fog0, this.baseFog, e);
+      if (TP?.visible) { const k = clamp((pos.y - 16) / 24, 0, 1); TP.material.opacity = k * k * (3 - 2 * k); if (k <= 0) TP.visible = false; }   // the picture fades into the real rooms between 40 m and 16 m
       this.setCam(pos, look);
     });
+    if (TP) TP.visible = false;
     this.ceilings.forEach(c => (c.visible = true)); if (this.lightShaft) this.lightShaft.visible = true; this.nearCut = false; this._nearCut = 0;
-    this._descending = false;
+    this._descending = false; document.body.classList.remove('descending');
     this.enterRotunda();
   }
   enterRotunda() { this.entered = true;
+    if (this._creditsDue) { this._creditsDue = false; if (!this._creditsShown) { this._creditsShown = true; setTimeout(() => this.closingCredits(), 900); } }
     if (this.heartOpen) this.ui.film?.preload(['in', 'hatch', 'spin', 'emerge']);
     this.setPlace('rotunda', 'rotunda', 'The Rotunda', 'drag, scroll or ← → to turn to a hall · ↑ to enter');
     if (this.journey && !this.journey.on) { this.journey.on = true; this.journey.off = false; this.journey.s = this.journeyStartS ?? 0; this.journey.v = 0;
@@ -4017,6 +4195,136 @@ export class Museum {
     if (this.journey) this.navLabels(this.journey.s); this.ui.entered?.();   // (back from the heart: no old target or half-used scroll left over)
     this.ring.focus = undefined; this.ring.focusHeart = undefined;
   }
+
+  /* (2026-12-06, his pick) the closing credits, after CenterPiece: the halls go dark one by one in walking order, each one's name
+     rolling up like a film credit as its light goes; then the Rotunda dims round the heart (only the heart keeps its red),
+     and his name signs itself in red ink. "Say hi" opens the compass; "Keep looking" (or walking on) brings the lights back.
+     Only the baked colour multipliers move (no lights added, no recompiles); the page side is DOM + one small SVG. */
+  async closingCredits(o = {}) {
+    if (this._creditsOn || !this.bakedMats) return; this._creditsOn = true;
+    const wait = ms => new Promise(r => setTimeout(r, ms)), J = this.journey;
+    const ui = this.ui.credits?.({ onEnd: () => this.endCredits() });
+    this._dim = {}; this.rampExposure(.7, 9000);
+    // (2026-12-08, his direction) After Hours goes dark first; then the camera turns right round the Rotunda (never into a hall),
+    // each hall switching off as you face it; the Rotunda last, until only the heart and the gold are lit; then the name, then Say hi.
+    const room = k => k === 0 ? BACKROOM : HALLS.find(h => h.k === k);
+    const cur = this.camera.position.clone(), look0 = this.camLookPoint(), a0 = Math.atan2(cur.x, cur.z);
+    let aB = 0; while (aB - a0 > Math.PI) aB -= Math.PI * 2; while (a0 - aB > Math.PI) aB += Math.PI * 2;   // After Hours' arch, the nearest way round
+    const H = .22, cam = { a: aB, h: H, b: 0 }, tws = {}, via = o.via;
+    // (2026-12-09) one camera script for the whole credits: tweens on angle / height / the blend in from where you were.
+    // Between glides it keeps holding the pose, so the walk never pulls the camera back (that was the 'confused' jump)
+    const tween = (k, to, ms) => new Promise(res => { tws[k] = { f: cam[k], t: to, t0: performance.now(), ms, res }; if (ms > 900) this.ui.sound?.whoosh(ms / 1000); });
+    this.busy = true; if (J) { J.v = 0; J.seek = null; J.gv = 0; }
+    this.travelFn = now => {
+      for (const k in tws) { const w = tws[k], s = Math.min(1, (now - w.t0) / w.ms); cam[k] = w.f + (w.t - w.f) * ease(s); if (s >= 1) { delete tws[k]; w.res(); } }
+      const p = this.ringPose(cam.a, cam.h);
+      if (cam.b < 1) { const t = cam.b; this.setCam(via ? this.bezier(cur, via, p.pos, t) : cur.clone().lerp(p.pos, t), look0.clone().lerp(p.look, smooth(t))); if (t > .5) o.onLeave?.(); }
+      else this.setCam(p.pos, p.look);
+    };
+    await tween('b', 1, via ? 2800 : 2200);
+    o.onLeave?.();
+    if (!this._creditsOn) return;
+    for (let k = 0; k < N; k++) {
+      const rm = room(k); if (!rm) continue;
+      if (k > 0) { const g = tween('a', aB + k * STEP, 1500); await wait(900); if (!this._creditsOn) return; if (this.bakedMats[rm.id]) this._dim[rm.id] = .02; this.fadeRoom(rm.id, 0, 1400); ui?.roll(rm.title); await g; }
+      else { if (this.bakedMats[rm.id]) this._dim[rm.id] = .02; this.fadeRoom(rm.id, 0, 1400); ui?.roll(rm.title); await wait(1300); }
+      if (!this._creditsOn) return;
+    }
+    // the Rotunda last: turn to the heart as its light goes, until the room is nearly black
+    const aE = aB + (N - 1) * STEP;
+    this._dim.rot = .03; this.fadeRoom('rot', 0, 2600); this.rampExposure(.55, 2600); this.goldGlow(true, 2600); this.rampSky(true, 3200);
+    await Promise.all([tween('a', aE + STEP * .5, 2600), tween('h', 1, 2600)]);
+    if (!this._creditsOn) return;
+    // (2026-12-09, his pick: full circle) up through the dark ceiling to the opening's eye view, where the museum turns back into
+    // its ink plan, drawn again hall by hall; the name is written over it. Only the camera's near plane cuts the ceiling (no clip shaders)
+    // high enough that the plan (Rotunda radius 100 units = R metres) lies exactly on the floor seen from above
+    const fit = this.ui.planFit?.() || 1, pxM = fit * 100 / R, topY = clamp((innerHeight / 2) / (pxM * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))), 40, 180);
+    const p0 = this.camera.position.clone(), l0 = this.camLookPoint(), O = new THREE.Vector3(0, 0, 0), top = new THREE.Vector3(0, topY, .001), fog0 = this.fog.density;
+    const mid = p0.clone().multiplyScalar(.3).setY(20); cam.u = 0; let plan = null;
+    this._upFrom = { p0, l0 };
+    this.travelFn = now => {
+      for (const k in tws) { const w = tws[k], s = Math.min(1, (now - w.t0) / w.ms); cam[k] = w.f + (w.t - w.f) * ease(s); if (s >= 1) { delete tws[k]; w.res(); } }
+      const t = cam.u, pos = this.bezier(p0, mid, top, t), look = l0.clone().lerp(O, smooth(Math.min(1, t * 1.25)));
+      const up = pos.y > WALL_H - .3; this.nearCut = up; this.ceilings.forEach(c => (c.visible = !up)); if (this.lightShaft) this.lightShaft.visible = !up;
+      this._nearCut = up ? Math.max(.1, (pos.y - topCutY(pos.y)) * Math.abs(look.clone().sub(pos).normalize().y) - .1) : 0;
+      this.setCam(pos, look); this.fog.density = lerp(fog0, .0025, smooth(t));
+    };
+    this._up = true;
+    await tween('u', 1, 5200);
+    if (!this._creditsOn) return;
+    // there: the plan draws itself on the museum, the museum sinks into the black under it, the plan folds away; then the name
+    this._plan = this.ui.creditPlan?.(() => { if (this._creditsOn) { this.busy = false; ui?.sign(); } }) || null;
+    if (!this._plan) { this.busy = false; ui?.sign(); }
+    setTimeout(() => { if (this._creditsOn && this._up) this.paused = true; }, 3000);   // (black from here on: the 3D stops drawing until the credits end)
+  }
+  async endCredits() { if (!this._creditsOn) return; this._creditsOn = false; this._dim = null; this.travelFn = null; this.busy = false; this.paused = false;
+    const J = this.journey; if (J) { J.v = 0; J.seek = null; J.gv = 0; }   // the camera eases back to the stop you were on
+    this.rampExposure(1, 1800); this.goldGlow(false, 1800); this.rampSky(false, 1800); [...HALLS.map(h => h.id), BACKROOM.id, 'rot'].forEach(id => this.fadeRoom(id, null, 1800));
+    if (this._plan && this._plan.fade) this._plan.fade(1400); this._plan = null;
+    if (!this._up) return; this._up = false; this.fog.density = this.baseFog;
+    // back down from the eye view, the way the opening came down: the ceiling closes over you as you drop below it
+    const from = this.camera.position.clone(), fl = this.camLookPoint(), end = J ? this.journeyAt(J.s) : this.ringPose(this.ring.a, 1);
+    const mid = end.pos.clone().multiplyScalar(.4).setY(18);
+    await this.travel(3200, s => { const t = ease(s), pos = this.bezier(from, mid, end.pos, t), look = fl.clone().lerp(end.look, smooth(Math.min(1, t * 1.15)));
+      const up = pos.y > WALL_H - .3; this.nearCut = up; this.ceilings.forEach(c => (c.visible = !up)); if (this.lightShaft) this.lightShaft.visible = !up;
+      this._nearCut = up ? Math.max(.1, (pos.y - topCutY(pos.y)) * Math.abs(look.clone().sub(pos).normalize().y) - .1) : 0; this.setCam(pos, look); });
+    this.ceilings.forEach(c => (c.visible = true)); if (this.lightShaft) this.lightShaft.visible = true; this._nearCut = 0; this.nearCut = false; }
+  // a room switched off for the closing credits (to: a share of its own light, 0 = off; null = back as it was).
+  // Only values move: lamp intensities, material colours and glow strengths; the self-lit shader glows (lanterns, clouds, sprites)
+  // are hidden once dark and shown again after. No light is added or removed and no shadow changes, so nothing recompiles.
+  // the few golden things (brass posts, gilt letters, keystones) keep a soft glow of their own while everything else goes dark
+  goldGlow(on, ms) {
+    const S = (this._goldSaved ||= new Map());
+    if (on && !S.size) this.scene.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.emissive && isGold(m) && !S.has(m)) S.set(m, { e: m.emissive.clone(), i: m.emissiveIntensity }); });
+    const list = [...S].map(([m, o]) => [m, m.emissive.clone(), o]), t0 = performance.now();
+    const step = now => { const s = Math.min(1, (now - t0) / ms), e = s * s * (3 - 2 * s);
+      for (const [m, e0, o] of list) { const goal = on ? m.color.clone().multiplyScalar(.55) : o.e; m.emissive.copy(e0).lerp(goal, e); if (!on && s >= 1) m.emissiveIntensity = o.i; else if (on) m.emissiveIntensity = Math.max(o.i, 1); }
+      if (s < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  fadeRoom(id, to, ms) {
+    const rot = id === 'rot', g = rot ? null : id === BACKROOM.id ? this.backroom?.group : this.halls?.[id]?.group;
+    const k = rot ? -1 : id === BACKROOM.id ? 0 : HALLS.find(h => h.id === id)?.k;
+    const SV = (this._roomSaved ||= { L: new Map(), M: new Map(), V: new Map() });
+    const lamps = [], mats = new Set(), glows = [];
+    this.scene.traverse(o => { if (!o.isLight) return;
+      if (o.isAmbientLight || o.isHemisphereLight) { if (rot) lamps.push(o); return; }
+      const p = o.getWorldPosition(new THREE.Vector3()), r = Math.hypot(p.x, p.z), sec = ((Math.round(Math.atan2(p.x, p.z) / STEP) % N) + N) % N;
+      if (rot ? r < 12 : (r >= 12 && sec === k)) lamps.push(o); });
+    const roomGroups = new Set([...Object.values(this.halls || {}).map(h => h.group), this.backroom?.group, this.bakedScene].filter(Boolean));
+    const heart = new Set([this.coreMat, this.heartGlow?.material, this.coreHaze?.material].filter(Boolean));
+    const walk = (root, fn) => { const go = o => { if (rot && o !== root && roomGroups.has(o)) return; fn(o); o.children.forEach(go); }; go(root); };   // the Rotunda: everything that isn't a hall's (or the baked shells)
+    if (g || rot) walk(g || this.scene, o => { if (!(o.isMesh || o.isPoints || o.isSprite || o.isLine)) return; if ([].concat(o.material).some(m => heart.has(m))) return;
+      for (const m of [].concat(o.material)) { if (!m) continue;
+        if (m.isShaderMaterial || o.isPoints || o.isSprite || (m.blending === THREE.AdditiveBlending)) { glows.push(o); break; }
+        if (m.color && !isGold(m)) mats.add(m); } });
+    lamps.forEach(l => { if (!SV.L.has(l)) SV.L.set(l, l.intensity); });
+    mats.forEach(m => { if (!SV.M.has(m)) SV.M.set(m, { c: m.color.clone(), e: m.emissiveIntensity }); });
+    glows.forEach(o => { if (!SV.V.has(o)) SV.V.set(o, o.visible); });
+    if (to == null) glows.forEach(o => (o.visible = SV.V.get(o)));
+    const fl = lamps.map(l => l.intensity), fm = [...mats].map(m => [m, m.color.clone(), m.emissiveIntensity]), t0 = performance.now();
+    const step = now => { const s = Math.min(1, (now - t0) / ms), e = s * s * (3 - 2 * s), kk = to == null ? 1 : to;
+      lamps.forEach((l, i) => { l.intensity = fl[i] + (SV.L.get(l) * kk - fl[i]) * e; });
+      for (const [m, c0, e0] of fm) { const o = SV.M.get(m); m.color.copy(c0).lerp(o.c.clone().multiplyScalar(Math.max(kk, .02)), e); if (o.e != null) m.emissiveIntensity = e0 + (o.e * kk - e0) * e; }
+      if (s < 1) requestAnimationFrame(step); else if (to != null) glows.forEach(o => (o.visible = false)); };
+    requestAnimationFrame(step);
+  }
+  // (2026-12-09) the cream sky and fog go near-black for the credits (seen from above they were a grey field round the museum); back after
+  rampSky(dark, ms) {
+    const bg = this.scene.background?.isColor ? this.scene.background : null, fg = this.fog?.color; if (!fg) return;
+    if (dark && !this._skySaved) this._skySaved = { bg: bg?.clone(), fg: fg.clone() };
+    const S = this._skySaved; if (!S) return;
+    const goal = dark ? new THREE.Color('#050302') : null, b0 = bg?.clone(), f0 = fg.clone(), t0 = performance.now(), id = (this._skyRamp = (this._skyRamp || 0) + 1);
+    const step = now => { if (id !== this._skyRamp) return; const s = Math.min(1, (now - t0) / ms), e = s * s * (3 - 2 * s);
+      if (bg && b0) bg.copy(b0).lerp(goal || S.bg, e); fg.copy(f0).lerp(goal || S.fg, e);
+      if (s < 1) requestAnimationFrame(step); else if (!dark) this._skySaved = null; };
+    requestAnimationFrame(step);
+  }
+  rampExposure(k, ms) {   // k: a share of the mood's own exposure
+    const base = [.9, 1, 1.1][this.mood ?? 1], from = this.renderer.toneMappingExposure, to = base * k, t0 = performance.now(), id = (this._expRamp = (this._expRamp || 0) + 1);
+    const step = now => { if (id !== this._expRamp) return; const s = Math.min(1, (now - t0) / ms), e = s * s * (3 - 2 * s); this.renderer.toneMappingExposure = from + (to - from) * e; if (s < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }   // the lights ease back at the halls' own pace
 
   /* turn (if needed) to face an arch, then glide through it */
   async turnTo(a, ms) {
@@ -4171,6 +4479,101 @@ export class Museum {
     if (this.place !== hd.id || !['hall', 'exhibit'].includes(this.state)) await this.goHall(hd.id, false);
     await this.openExhibit(o);
   }
+  // (2026-12-11, his call) the cursor butterfly rests on the work you're viewing when the mouse is still: where on screen its top edge is
+  perchSpot(fresh) {
+    const o = this.exhibitObj;
+    if (this.state !== 'exhibit' || !o || this._descending || document.body.classList.contains('case-open') || this.journey?.seek != null) return null;
+    const now = performance.now(), J0 = this._perch;
+    if (!J0 || J0.o !== o || (fresh && J0.done && now - J0.at > 4000)) {
+      const job = this._perch = { o, at: now, done: false, p: null };
+      const quick = this.findPerch(o); if (quick) { job.p = quick; job.done = true; } else this.scanPerch(job);
+    }
+    { const J1 = this._perch; if (J1.done && J1.p?.flower && now - J1.at > (J1.hop ||= 4000 + Math.random() * 4000)) { const f = this.pickFlower(o, J1.p.t); J1.at = now; J1.hop = 0; if (f) J1.p = f; } }   // now and then it hops to another flower
+    const P = this._perch.done && this._perch.p; if (!P) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const prj = v => { const q = v.clone().project(this.camera); if (q.z > 1 || Math.abs(q.x) > 1 || Math.abs(q.y) > 1) return null; return [r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height]; };
+    const t = prj(P.t); if (!t) return null; return { t, a: P.wide ? [t[0] - 44, t[1]] : t, wall: !!P.wall, flower: !!P.flower };
+  }
+  findPerch(o) {   // the top of the piece itself (the package, the frame, the book), in the middle: a turning package keeps it still
+    const u = o.userData, tg = u.obj || u.frame;
+    { const f = this.pickFlower(o); if (f) return f; }
+    const rc = this._perchRc ||= new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3(), W = this.renderer.domElement.clientWidth;
+    const ok = h => { let m = h.object; const mt = Array.isArray(m.material) ? (m.material[h.face?.materialIndex ?? 0] || m.material[0]) : m.material;
+      if (!mt || mt.visible === false || (mt.transparent && mt.opacity < .7) || mt.transmission > 0) return false; for (; m; m = m.parent) if (!m.visible) return false; return true; };
+    const onScreen = v => { const q = v.clone().project(this.camera); return q.z < 1 && Math.abs(q.x) < .88 && q.y < .9 && q.y > -.6 ? q : null; };
+    const tryOn = obj => {
+      const b = new THREE.Box3().setFromObject(obj); if (b.isEmpty()) return null;
+      // something solid right under the spot: down from just above the top, the middle first, then out to the sides (never in mid-air)
+      let t = null;
+      for (const fx of [.5, .38, .62, .25, .75]) { for (const fz of [.5, .3, .7]) {
+        from.set(b.min.x + (b.max.x - b.min.x) * fx, b.max.y + .05, b.min.z + (b.max.z - b.min.z) * fz); rc.set(from, dn); rc.far = .4;
+        const h = rc.intersectObject(obj, true).find(ok); if (h) { t = h.point.clone(); break; } } if (t) break; }
+      rc.far = Infinity;
+      if (!t && obj.isMesh && obj.geometry) {   // a flat piece on the wall (a note, a poster): the middle of its top edge, in its own frame (walls stand at angles)
+        const g = obj.geometry; if (!g.boundingBox) g.computeBoundingBox(); const lb = g.boundingBox, ls = lb.getSize(new THREE.Vector3());
+        if (Math.min(ls.x, ls.z) < .08 && ls.y > .05) t = obj.localToWorld(new THREE.Vector3((lb.min.x + lb.max.x) / 2, lb.max.y, (lb.min.z + lb.max.z) / 2)); }
+      if (!t || !onScreen(t)) return null;
+      let x0 = 1e9, x1 = -1e9; for (let k = 0; k < 8; k++) { const q = new THREE.Vector3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z).project(this.camera); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); }
+      if (x1 - x0 > 1.3) return null;   // (filling most of the view, a wall: not a perch)
+      return { t, wide: (x1 - x0) / 2 * W > 140 };   // a level top wide enough on screen: it lands a little to the left and crawls in
+    };
+    if (tg && !u.runway && !u.endPose) {
+    tg.updateMatrixWorld(true);
+    const whole = tryOn(tg); if (whole) return whole;
+    // a wall of pieces (notes, records, posters): the one nearest the middle of the view
+    let kids = tg.children; while (kids.length === 1 && kids[0].children.length) kids = kids[0].children;
+    const c = new THREE.Vector3();
+    const ranked = kids.filter(k => k.visible).map(k => { const b = new THREE.Box3().setFromObject(k); if (b.isEmpty()) return null; const q = b.getCenter(c).project(this.camera); return q.z < 1 ? { k, d: Math.hypot(q.x, q.y * 1.4) } : null; })
+      .filter(Boolean).sort((a, b) => a.d - b.d).slice(0, 6);
+    for (const { k } of ranked) { const r = tryOn(k); if (r) return r; }
+    }
+    return null;
+  }
+  perchList(id) { const hall = this.halls[id]?.group; return (this._perchMeshes ||= {})[id] ||= (() => { const a = []; hall?.traverse(m => { if (m.isMesh && !(m.isInstancedMesh && m.count > 24) && !m.isSkinnedMesh) a.push(m); }); return a; })(); }
+  pickFlower(o, not) {   // (2026-12-11) in the Ryndia hall it goes to the red flowers: one you can see, near the work, not hidden behind anything
+    const u = o.userData, g = this.halls[u.hallId]?.group, F = g?.userData.perchFlowers; if (!F) return null;
+    g.updateMatrixWorld(); const fq = (this.exhibitPose(o).focus || new THREE.Vector3()).clone().project(this.camera), fx = Math.abs(fq.x) < 1 ? fq.x * .6 : 0, fy = Math.abs(fq.y) < 1 ? fq.y * .6 : 0;
+    const cands = [];
+    for (const lp of F) { const w = g.localToWorld(lp.clone()), d = w.distanceTo(this.camera.position); if (d < 1.5 || d > 7) continue;
+      const q = w.clone().project(this.camera); if (q.z > 1 || Math.abs(q.x) > .85 || q.y > .75 || q.y < -.6) continue;
+      if (not) { const dn = w.distanceTo(not); if (dn < .35 || dn > 1.8) continue; cands.push({ w, sc: Math.abs(dn - .8) + Math.random() * .5 }); continue; }   // a hop: a neighbouring flower, here or there
+      cands.push({ w, sc: Math.hypot(q.x - fx, (q.y - fy) * 1.3) * .6 + d * .1 + Math.random() * .25 }); }
+    cands.sort((a, b) => a.sc - b.sc);
+    const rc = this._perchRc ||= new THREE.Raycaster(), L = this.perchList(u.hallId);
+    for (const c of cands.slice(0, 4)) { const dir = c.w.clone().sub(this.camera.position), d = dir.length(); rc.set(this.camera.position, dir.normalize()); rc.far = d - .15;
+      const h = rc.intersectObjects(L, false).find(h => { const mt = h.object.material; return mt && !(mt.transparent && mt.opacity < .7) && h.object.visible; }); rc.far = Infinity;
+      if (!h) return { t: c.w, wide: false, flower: true }; }
+    return null;
+  }
+  scanPerch(job) {   // (2026-12-11) every stop: otherwise any top surface you can see near the work (a frame's edge, a plinth, a lantern, the runway), a few rays a frame so nothing stutters
+    const o = job.o, u = o.userData, tg = u.obj || u.frame, hall = this.halls[u.hallId]?.group; if (!hall) { job.done = true; return; }
+    const L = this.perchList(u.hallId);
+    const rc = this._perchRc ||= new THREE.Raycaster(), nd = new THREE.Vector2(), nrm = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const ok = h => { let m = h.object; const mt = Array.isArray(m.material) ? (m.material[h.face?.materialIndex ?? 0] || m.material[0]) : m.material;
+      if (!mt || mt.visible === false || (mt.transparent && mt.opacity < .7) || mt.transmission > 0) return false; for (; m; m = m.parent) if (!m.visible) return false; return true; };
+    const fq = (this.exhibitPose(o).focus || new THREE.Vector3()).clone().project(this.camera), fx = Math.abs(fq.x) < 1 ? fq.x : 0, fy = Math.abs(fq.y) < 1 ? fq.y : 0;
+    const hy = hall.getWorldPosition(new THREE.Vector3()).y;
+    let k = 0, best = null, wall = null; const N = 77;
+    const step = () => {
+      if (this._perch !== job) return;
+      const t0 = performance.now();
+      while (k < N && performance.now() - t0 < 4) {
+        const gx = k % 11, gy = (k / 11) | 0; k++;
+        nd.set(-.8 + gx * .16, -.55 + gy * .2); rc.setFromCamera(nd, this.camera); rc.far = Infinity;
+        const h = rc.intersectObjects(L, false).find(ok); if (!h || !h.face) continue;
+        nrm.copy(h.face.normal).transformDirection(h.object.matrixWorld);
+        let mine = false; if (tg) for (let m = h.object; m; m = m.parent) if (m === tg) { mine = true; break; }
+        if (nrm.dot(up) < .75) {   // an upright face: kept in case there's no top at all (it clings to the artwork, like on a wall)
+          if (Math.abs(nrm.y) < .3 && h.point.y > hy + .45) { const sw = Math.hypot(nd.x - fx, (nd.y - fy) * 1.3) * (mine ? .5 : 1); if (!wall || sw < wall.sc) wall = { sc: sw, t: h.point.clone() }; }
+          continue; }
+        const low = h.point.y < hy + .45;   // the floor or the runway: only when there is nothing better
+        const sc = Math.hypot(nd.x - fx, (nd.y - fy) * 1.3) * (mine ? .5 : 1) + (low ? .8 : 0);
+        if (!best || sc < best.sc) best = { sc, t: h.point.clone() };
+      }
+      if (k < N) requestAnimationFrame(step); else { job.p = best ? { t: best.t, wide: false } : wall ? { t: wall.t, wide: false, wall: true } : null; job.done = true; }
+    };
+    requestAnimationFrame(step);
+  }
   get currentWork() { return this.state === 'exhibit' ? this.exhibitObj?.userData.id : this.state === 'backroom' ? this._signWork || null : null; }   // (the castle's stop counts as a work: its case study)
   stepWork(d) { if (this.journey?.on && !this.journey.off) return this.journeyStep(d); return this._stepWork && this._stepWork(d); }
 
@@ -4179,7 +4582,7 @@ export class Museum {
     if (this.busy) return;
     if (!this.heartOpen && !force) {
       this.heartBoost = .6;
-      this.ui.toast && this.ui.toast(`The heart opens once you\u2019ve seen every hall. ${this.hallsSeen.size} of ${HALLS.length} so far.`);
+      this.ui.toast && this.ui.toast('CenterPiece opens once you\u2019ve been to After Hours.');
       return;
     }
     if (LOOM) return this.enterLoom();
@@ -4240,6 +4643,7 @@ export class Museum {
     try { if (location.hash !== '#centerpiece') history.pushState({ cp: 1 }, '', '#centerpiece'); } catch (e) {}
   }
   async enterLoom() {
+    this.ui.atHeart?.(false); this.loomFocus = true;
     if (this.state !== 'rotunda') await this.goRotunda(true);
     this.setHover(null); this.ui.focus(null);
     this.state = 'travel'; this.ui.place('travel', 'centerpiece', 'CenterPiece', '');
@@ -4284,7 +4688,7 @@ export class Museum {
         this.loomRings?.forEach((r, i) => { r.scale.setScalar(1 + t * (.55 + i * .2)); r.rotation.z = t * (i ? -1.2 : .8); });
         if (s > .66 && !shown) shown = (async () => { await port; await this.ui.centerpiece?.show({ before: () => this.ui.cpArrive?.(story.wormScreen(), 1) }); })();
       });
-      await shown; cr.ringFn = null; cr.onFocus = null; cr.focusAt = null; U.uFocus.value = 0;
+      await shown; this.loomFocus = false; cr.ringFn = null; cr.onFocus = null; cr.focusAt = null; U.uFocus.value = 0;
       story.follow(() => this.ui.cpWormGet?.(), 700);                       // it lies exactly on CenterPiece's own worm, until the water settles
       this.paused = true; this.state = 'centerpiece';
       try { if (location.hash !== '#centerpiece') history.pushState({ cp: 1 }, '', '#centerpiece'); } catch (e) {}
@@ -4318,7 +4722,7 @@ export class Museum {
         if (s > .66 && !shown) shown = this.ui.centerpiece?.show({ ripple: true, before: () => this.ui.cpArrive?.() }) || Promise.resolve();
       });
       this.ui.story?.(null);
-      await shown;
+      await shown; this.loomFocus = false;
       this.paused = true; this.state = 'centerpiece';
       try { if (location.hash !== '#centerpiece') history.pushState({ cp: 1 }, '', '#centerpiece'); } catch (e) {}
       vHatch.pause();
@@ -4331,12 +4735,13 @@ export class Museum {
       const t = s * s * (1.6 - .6 * s); this.setCam(front.clone().lerp(near, t), c);
       if (s > .7 && !shown) shown = this.ui.centerpiece?.show() || Promise.resolve();
     });
-    await shown;
+    await shown; this.loomFocus = false;
     if (meta) await meta.hatch();
     this.state = 'centerpiece'; this.paused = true;
     try { if (location.hash !== '#centerpiece') history.pushState({ cp: 1 }, '', '#centerpiece'); } catch (e) {}
   }
   async leavePavilion() {
+    this._creditsDue = true;   // coming out of CenterPiece is the end of the walk: the closing credits follow (once a visit)
     if (LOOM) return this.leaveLoom();
     if (this.state !== 'centerpiece') return;
     const TOP = 7.5, top = new THREE.Vector3(0, TOP, 0), down = new THREE.Vector3(0, 0, 0);
@@ -4404,10 +4809,7 @@ export class Museum {
       cr.ringFn = null; cr.onFocus = null; cr.focusAt = null; this.ui.cpWormHide?.(false);
       await this.travel(1100, s => { U.uFocus.value = 1 - smooth(s); this.loomWormFade = smooth(s); });   // the ring goes back to making art
       if (this.loomWeave) this.loomWeave.paused = false;
-      const end = this.ringPose(this.ring.a, 1), from = this.camera.position.clone(), back = d.clone().multiplyScalar(10.5).setY(LOOM_Y + .6);
-      await this.travel(2600, s => { const t = ease(s); this.setCam(this.bezier(from, back, end.pos, t), c.clone().lerp(end.look, smooth(t))); if (s > .5) this.inPav = false; });
-      if (this.journey) { this.journeyStartS = this.journey.nodes[this.journey.nodes.length - 2].d; this.journey.on = false; }
-      this.inPav = false; this.enterRotunda(); return;
+      return this.outOfLoom(c, d.clone().multiplyScalar(10.5).setY(LOOM_Y + .6));
     }
     const film = this.ui.film;
     if (film && this.loomMat && await film.can(['spin', 'emerge'])) {
@@ -4435,10 +4837,7 @@ export class Museum {
       this.ui.cursorArrive?.((v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight);
       await this.travel(900, s => { U.uMix.value = 1 - smooth(s); this.loomWormFade = smooth(s); });   // and the ring goes back to making art
       if (this.loomWeave) this.loomWeave.paused = false; vEm.pause(); setTimeout(() => this.ui.story?.(null), 1400);
-      const end = this.ringPose(this.ring.a, 1), from = this.camera.position.clone(), back = d.clone().multiplyScalar(10.5).setY(LOOM_Y + .6);   // back away from the ring first, then round to where you were
-      await this.travel(2600, s => { const t = ease(s); this.setCam(this.bezier(from, back, end.pos, t), c.clone().lerp(end.look, smooth(t))); if (s > .5) this.inPav = false; });
-      if (this.journey) { this.journeyStartS = this.journey.nodes[this.journey.nodes.length - 2].d; this.journey.on = false; }
-      this.inPav = false; this.enterRotunda(); return;
+      return this.outOfLoom(c, d.clone().multiplyScalar(10.5).setY(LOOM_Y + .6));   // back away from the ring first, then round
     }
     const meta = this.ui.metaOut ? this.ui.metaOut() : null;   // the worm spins itself a cocoon...
     if (meta) await meta.cocooned;
@@ -4449,14 +4848,27 @@ export class Museum {
     await this.ui.centerpiece?.hide();                           // ...CenterPiece melts back into the weave
     await this.travel(1600, s => { const t = 1 - Math.pow(1 - s, 2.2); this.setCam(near.clone().lerp(front, t), c); });
     if (meta) await meta.burst(); else this.ui.cursorRelease?.(innerWidth / 2, innerHeight / 2);
-    const end = this.ringPose(this.ring.a, 1);
-    await this.travel(2200, s => { const t = ease(s); this.setCam(front.clone().lerp(end.pos, t), c.clone().lerp(end.look, smooth(t))); if (s > .5) this.inPav = false; });
-    if (this.journey) { this.journeyStartS = this.journey.nodes[this.journey.nodes.length - 2].d; this.journey.on = false; }
+    return this.outOfLoom(c, null);
+  }
+  /* (2026-12-09) out of the ring in ONE move. Before, the camera flew to an old ring angle, then the walk pulled it to its stop,
+     then the credits pulled it again to After Hours: three legs and a pause. Now, the first time out, the move away from the ring
+     IS the first glide of the credits; otherwise it lands exactly on the stop before the heart, where the walk picks up. */
+  async outOfLoom(c, via) {
+    const J = this.journey; if (J) { this.journeyStartS = J.nodes[J.nodes.length - 2].d; J.on = false; }
+    if (this._creditsDue && !this._creditsShown && this.bakedMats) {
+      this._creditsDue = false; this._creditsShown = true;
+      this.enterRotunda();                                       // (the walk is set up behind; the credits hold the camera)
+      this.closingCredits({ via, onLeave: () => (this.inPav = false) });
+      return;
+    }
+    const from = this.camera.position.clone(), end = J ? this.journeyAt(this.journeyStartS) : this.ringPose(this.ring.a, 1);
+    await this.travel(2600, s => { const t = ease(s); this.setCam(via ? this.bezier(from, via, end.pos, t) : from.clone().lerp(end.pos, t), c.clone().lerp(end.look, smooth(t))); if (s > .5) this.inPav = false; });
     this.inPav = false; this.enterRotunda();
   }
 
   /* coming back: the worm spins a chrysalis, the butterfly bursts out */
   async returnFromHeart() {
+    this._creditsDue = true;
     this.ceilings.forEach(c => (c.visible = true));
     this.fog.density = this.baseFog;
     const g = this.ring; g.h = g.hT = 1;
@@ -4738,6 +5150,10 @@ export class Museum {
 
     if (this.state !== 'map' || (this.journey && this.journey.on)) this.springCam(dt);
     else { this.camera.position.copy(this.goalPos); this.lookCur.copy(this.goalLook); this.camera.lookAt(this.goalLook); }
+    { // (2026-12-09, his call) facing CenterPiece and going in: the busy Rotunda behind the ring sinks into the dark (blurred on strong GPUs),
+      // so only the ring reads. A DOM layer that follows the ring on screen: no lights, no shaders, nothing recompiles
+      const want = this.loomFocus && LOOM ? 1 : 0; this._lf = (this._lf || 0) + (want - (this._lf || 0)) * (1 - Math.exp(-dt * (want ? 2.4 : 3.5)));
+      if (this._lf > .004 || this._lfOn) { this._lfOn = this._lf > .004; const rs = this.ringScreen(new THREE.Vector3(0, LOOM_Y, 0)); if (rs) this.ui.loomFocus?.(rs, this._lfOn ? this._lf : 0); } }
     { const fg = this.fovFor(this.journey?.on && !this.journey.off && this.fovGoal ? this.fovGoal : 55);   // the vitrine zoom (see updateJourney); taller on a portrait screen
       if (Math.abs(this.camera.fov - fg) > .02) { this.camera.fov += (fg - this.camera.fov) * (1 - Math.exp(-dt * 3.5)); this.camera.updateProjectionMatrix(); } }
     { const want = this._nearCut || .1;           // (the descent's cut, while it lasts) 10 cm: twice the depth precision of 5 cm (less z-fighting far off); nothing is ever nearer than that. (the view from above is cut by a level clipping plane in the render pass, not by the near plane)
@@ -4848,6 +5264,7 @@ export class Museum {
         target = inside ? 1 : facing ? .9 : .78;
         if (this.state === 'travel' && this.travelTo === id) target = 1;
       }
+      if (this._dim && this._dim[id] != null) target *= this._dim[id];   // the closing credits: hall by hall into the dark
       for (const m of mats) { m.userData.k = (m.userData.k ?? target) + (target - (m.userData.k ?? target)) * (1 - Math.exp(-dt * 1.4)); if (m.userData.loaded && m.userData.fade < 1) m.userData.fade = Math.min(1, m.userData.fade + dt * 1.5);
         m.color.copy(m.userData.gain).multiplyScalar(m.userData.k * (m.userData.fade ?? 1)); }
     }
@@ -4879,7 +5296,9 @@ export class Museum {
     const salon = this.state === 'exhibit' && this.exhibitObj?.userData.salon && !this.exhibitObj.userData.runway;
     const top = salon && spare ? Math.max(this.prMax, Math.min(2, Math.max(1.5, devicePixelRatio))) : this.prMax;
     const floor = this.Q.prMin;
-    if (fps < (mob ? 38 : 45) && pr > floor) pr = Math.max(floor, pr - (fps < 25 ? .25 : .1));
+    // (2026-12-10) only a slowness that lasts (1.5 s running) lowers the sharpness: one loading hitch made the first rooms soft for a minute
+    a.low = fps < (mob ? 38 : 45) ? (a.low || 0) + 1 : 0;
+    if (a.low >= 3 && pr > floor) { pr = Math.max(floor, pr - (fps < 25 ? .25 : .1)); a.low = 1; }
     else if (spare && pr < top) pr = Math.min(top, pr + .1);
     else if (pr > top) pr = top;
     // still slow at the lowest size for ~3 s: drop the glow and the depth-of-field too (they cost a full-screen pass each); back on when it recovers

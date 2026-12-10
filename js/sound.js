@@ -3,6 +3,10 @@
    Spatial heartbeat · cello drone · per-hall ambience · footsteps · wings · clicks
    Off until the visitor turns it on (browsers need a click to start audio anyway).
    ========================================================= */
+// (2026-12-09, his call) every generated sound is OFF: rain, butterflies, heartbeat, drone, steps, whooshes, clicks.
+// Only the real recordings play: After Hours' TV, Hall 05's records, Hall 03's Ryndia song (they don't go through here).
+// The ♪ switch still keeps its state (music.js follows it). Set SILENT = false to bring this engine back.
+const SILENT = true;
 export function createSound() {
   let ctx = null, master, verb, on = false, heartPan, place = 'rotunda';
   const beds = {};          // per-place ambience layers
@@ -138,7 +142,7 @@ export function createSound() {
     get on() { return on; },
     async set(v) {
       on = v; try { localStorage.setItem('ng-sound', v ? 'on' : 'off'); } catch (e) {}
-      if (v && !ctx) build();
+      if (v && !ctx && !SILENT) build();   // (silent: no audio context is ever made, so nothing here can play)
       if (!ctx) return;
       if (ctx.state === 'suspended') await ctx.resume();
       master.gain.cancelScheduledValues(ctx.currentTime);

@@ -132,11 +132,31 @@ export function createContact({ museum, body = document.body } = {}) {
   // the red admiral's real wings (the same texture as the 3D cursor butterfly): upper side left half, underside right half
   const WING = new Image(); WING.crossOrigin = 'anonymous'; WING.decoding = 'async'; WING.src = 'assets/creature/wings.webp';   // (same request as the 3D butterfly's: one download)
   // the Blender sprite sheet: the film's Red Admiral at 10 wing-fold angles; row 0 upper side, row 1 underside (160 px cells)
-  const ATLAS = new Image(); ATLAS.decoding = 'async'; ATLAS.src = 'assets/about/butterflies.webp'; const ACELL = 160;
   const aboutBtn = document.createElement('button');
   aboutBtn.id = 'about-btn'; aboutBtn.type = 'button'; aboutBtn.setAttribute('aria-label', 'About Naveen');
   aboutBtn.innerHTML = '<span>About me</span>';
   body.appendChild(aboutBtn);
+  // on the opening screen: an "about me" button beside Enter the museum
+  function introAbout(onClick) {
+    const enter = document.querySelector('#enter-btn'), iui = document.querySelector('#intro-ui');
+    if (!enter || !iui) return;
+    const ib = document.createElement('button'); ib.id = 'intro-about'; ib.type = 'button';
+    ib.innerHTML = '<span>about me</span>';
+    iui.appendChild(ib);
+    const place = () => { const r = enter.getBoundingClientRect(), narrow = innerWidth < 600;   // a phone: under Enter, centred; otherwise beside it
+      if (narrow) { ib.style.left = `${innerWidth / 2}px`; ib.style.top = `${r.bottom + 34}px`; ib.style.transform = 'translate(-50%,-50%)'; } else { ib.style.left = `${r.right + 14}px`; ib.style.top = `${r.top + r.height / 2}px`; ib.style.transform = ''; } };
+    place(); new ResizeObserver(place).observe(enter); addEventListener('resize', place);
+    ib.addEventListener('click', e => { e.stopPropagation(); onClick(); });
+  }
+  /* (2026-12-06) About is switched off while Naveen rewrites it: the two "About me" labels stay, a click does nothing,
+     and the page, its butterflies and his photo are never built or downloaded. Set ABOUT_ON = true to bring it back. */
+  const ABOUT_ON = false;
+  if (!ABOUT_ON) {
+    aboutBtn.classList.add('soon'); introAbout(() => {});
+    document.querySelector('#intro-about')?.classList.add('soon');
+    return { openAbout() {}, closeAbout() {}, toggleContact: toggle };
+  }
+  const ATLAS = new Image(); ATLAS.decoding = 'async'; ATLAS.src = 'assets/about/butterflies.webp'; const ACELL = 160;
   // one wing sprite: both wings from the texture, opened by 'open' (1 flat .. ~0 shut), on a cell of size px centred at (cx, cy)
   function wingPair(c, cx, cy, px, open, under) {
     const s = px * .47, k = s / 930, sx = under ? 1024 : 0;
@@ -310,17 +330,7 @@ export function createContact({ museum, body = document.body } = {}) {
   addEventListener('resize', () => { if (A.open) { const T = (performance.now() - A.t0) / 1000; build(); A.t0 = performance.now() - Math.max(T, 5) * 1000; } });
 
   aboutBtn.addEventListener('click', openAbout);
-  // on the opening screen: an "about me" button beside Enter the museum
-  const enter = document.querySelector('#enter-btn'), iui = document.querySelector('#intro-ui');
-  if (enter && iui) {
-    const ib = document.createElement('button'); ib.id = 'intro-about'; ib.type = 'button';
-    ib.innerHTML = '<span>about me</span>';
-    iui.appendChild(ib);
-    const place = () => { const r = enter.getBoundingClientRect(), narrow = innerWidth < 600;   // a phone: under Enter, centred; otherwise beside it
-      if (narrow) { ib.style.left = `${innerWidth / 2}px`; ib.style.top = `${r.bottom + 34}px`; ib.style.transform = 'translate(-50%,-50%)'; } else { ib.style.left = `${r.right + 14}px`; ib.style.top = `${r.top + r.height / 2}px`; ib.style.transform = ''; } };
-    place(); new ResizeObserver(place).observe(enter); addEventListener('resize', place);
-    ib.addEventListener('click', e => { e.stopPropagation(); openAbout(); });
-  }
+  introAbout(openAbout);
   ab.querySelector('.ab-x').addEventListener('click', closeAbout);
   ab.querySelector('.ab-hi').addEventListener('click', () => { closeAbout(); setTimeout(() => { toggle(true); dial.focus(); }, 200); });
   // while about is open it owns the keyboard (the museum's arrow keys must not walk underneath)

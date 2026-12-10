@@ -52,3 +52,20 @@ const full = url => { const p = norm(url); return !p ? url : STREAM.has(p) ? 's/
 }
 // load the real, full-size file (no lighter copy): used to stream in the picture of the work you are looking at
 export function loadFull(loader, url, onLoad, onErr) { url = full(url); DEVICE.raw = true; try { return loader.load(url, onLoad, undefined, onErr); } finally { DEVICE.raw = false; } }
+
+// (2026-12-10) iPhone / iPad: Safari ignores audio.volume (it always reads 1), so the room songs started at full volume and never faded,
+// and the lounge TV never stopped. There the volume goes through a Web Audio gain instead; everywhere else it is the element's own volume.
+export const VOL_FIXED = (() => { try { const a = document.createElement('audio'); a.volume = .5; return Math.abs(a.volume - .5) > .01; } catch (e) { return false; } })();
+let AC = null;
+const wakeAC = () => { if (AC && AC.state !== 'running') AC.resume().catch(() => {}); };
+if (VOL_FIXED) for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, wakeAC, { passive: true });
+export function setVol(el, v) {
+  v = Math.max(0, Math.min(1, v || 0)); el._vol = v;
+  if (!VOL_FIXED) { el.volume = v; return; }
+  if (!el._g) {
+    try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); const src = AC.createMediaElementSource(el); el._g = AC.createGain(); src.connect(el._g); el._g.connect(AC.destination); }
+    catch (e) { el._g = null; el._gBad = true; }
+  }
+  if (el._g) { el._g.gain.value = v; wakeAC(); } else el.muted = v < .02;   // (no Web Audio: at least silent when it should be)
+}
+export const getVol = el => el._vol ?? el.volume;

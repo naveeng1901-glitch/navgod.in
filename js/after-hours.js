@@ -8,7 +8,7 @@
    Everything here is built at startup or in the background before you can reach the room. No lights are added.
    ========================================================= */
 import * as THREE from 'three';
-import { DEVICE } from './device.js';
+import { DEVICE, setVol, getVol } from './device.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const WALNUT = '#3b2416', BRASS = '#c8963e';
@@ -134,15 +134,44 @@ export function buildAfterHours(w, { R0, L }) {
     const front = new THREE.MeshStandardMaterial({ color: '#0b0a09', roughness: .6, envMap: env, envMapIntensity: .4 }), ringG = new THREE.TorusGeometry(1, .07, 10, 48);
     const driver = (g, y, r, z) => { const d = add(new THREE.CylinderGeometry(r, r * .55, .04, 40), cone, 0, y, z, 0, g); d.rotation.x = Math.PI / 2;
       const rg = add(ringG, brass, 0, y, z - .021, 0, g); rg.scale.setScalar(r * 1.04); const c = add(new THREE.SphereGeometry(r * .28, 20, 12), dome, 0, y, z - .012, 0, g); c.scale.z = .45; };
-    const tower = x => { const g = new THREE.Group(); g.position.set(x, 0, Z1 - .62); root.add(g);
-      add(new RoundedBoxGeometry(.5, .04, .56, 2, .01), brass, 0, .02, 0, 0, g);
-      add(new RoundedBoxGeometry(.4, 1.88, .48, 4, .035), walnut, 0, .04 + .94, 0, 0, g);
-      add(new RoundedBoxGeometry(.35, 1.82, .02, 2, .008), front, 0, .98, -.245, 0, g);
-      const tw = add(new THREE.SphereGeometry(.028, 20, 12), dome, 0, 1.74, -.258, 0, g); tw.scale.z = .5; const tr = add(ringG, brass, 0, 1.74, -.257, 0, g); tr.scale.setScalar(.045);
-      driver(g, 1.58, .07, -.255); driver(g, 1.4, .07, -.255);
-      for (const y of [1.12, .82, .52]) driver(g, y, .12, -.255);
-      add(new RoundedBoxGeometry(.22, .035, .03, 2, .01), cone, 0, .2, -.25, 0, g);                                     // the port
-      add(new RoundedBoxGeometry(.42, .016, .5, 2, .006), brass, 0, 1.925, 0, 0, g); };
+    /* (2026-12-10, his call: "some crazy studio speakers") each side is now a stage stack: two 4x12 cabinets in black tolex with cream
+       piping and brass corners, a woven gold-and-black grille with the cones' shadows behind it, and an amp head on top with a brass
+       control panel, a row of knobs and a glowing jewel. Canvas textures, built with the room at startup, no lights. */
+    const cvS = (w_, h_, draw) => { const c = document.createElement('canvas'); c.width = w_; c.height = h_; draw(c.getContext('2d'), w_, h_); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+    const tolexT = cvS(256, 256, (x, w_, h_) => { x.fillStyle = '#141211'; x.fillRect(0, 0, w_, h_); for (let i = 0; i < 2600; i++) { const v = Math.random(); x.fillStyle = v > .5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.25)'; x.fillRect(Math.random() * w_, Math.random() * h_, 1 + Math.random() * 2, 1 + Math.random() * 2); } });
+    tolexT.wrapS = tolexT.wrapT = THREE.RepeatWrapping; tolexT.repeat.set(2, 2);
+    const grilleT = cvS(512, 512, (x, w_, h_) => {   // a basket weave in black and old gold, four cones shadowed behind it
+      x.fillStyle = '#1b1713'; x.fillRect(0, 0, w_, h_);
+      for (let yy = 0; yy < h_; yy += 8) for (let xx = 0; xx < w_; xx += 8) { const on = ((xx + yy) / 8) % 2; x.fillStyle = on ? '#c9a95e' : '#8c7442'; x.fillRect(xx + (on ? 0 : 1), yy + (on ? 1 : 0), on ? 8 : 6, on ? 6 : 8); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(xx, yy + 7, 8, 1); }
+      for (const [cx, cy] of [[.27, .28], [.73, .28], [.27, .74], [.73, .74]]) { const g = x.createRadialGradient(cx * w_, cy * h_, 0, cx * w_, cy * h_, w_ * .23);
+        g.addColorStop(0, 'rgba(0,0,0,.5)'); g.addColorStop(.18, 'rgba(0,0,0,.12)'); g.addColorStop(.7, 'rgba(0,0,0,.34)'); g.addColorStop(.86, 'rgba(0,0,0,.1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, w_, h_); } });
+    const panelT = cvS(512, 96, (x, w_, h_) => { const g = x.createLinearGradient(0, 0, 0, h_); g.addColorStop(0, '#e6c983'); g.addColorStop(.5, '#b8924b'); g.addColorStop(1, '#8e6c33'); x.fillStyle = g; x.fillRect(0, 0, w_, h_);
+      for (let i = 0; i < w_; i += 2) { x.fillStyle = `rgba(255,255,255,${Math.random() * .06})`; x.fillRect(i, 0, 1, h_); }   // brushed
+      x.fillStyle = '#1a1410'; x.font = '600 15px Inter, sans-serif'; x.textAlign = 'center';
+      ['PRESENCE', 'BASS', 'MIDDLE', 'TREBLE', 'GAIN', 'MASTER'].forEach((l, i) => x.fillText(l, 150 + i * 58, 84)); });
+    const tolex = new THREE.MeshStandardMaterial({ map: tolexT, roughness: .82, envMap: env, envMapIntensity: .25 });
+    const grille = new THREE.MeshStandardMaterial({ map: grilleT, roughness: .8, envMap: env, envMapIntensity: .35 });
+    const piping = new THREE.MeshStandardMaterial({ color: '#e8dcc0', roughness: .5 });
+    const panel = new THREE.MeshStandardMaterial({ map: panelT, roughness: .35, metalness: .7, envMap: env, envMapIntensity: 1 });
+    const knobM = new THREE.MeshStandardMaterial({ color: '#0d0c0b', roughness: .35, envMap: env, envMapIntensity: .6 });
+    const jewel = new THREE.MeshBasicMaterial({ color: '#ff3b1f', toneMapped: false });
+    const corner = new RoundedBoxGeometry(.07, .07, .07, 2, .015), knobG = new THREE.CylinderGeometry(.019, .022, .03, 20);
+    const cab = (g, y, W, Hc, D) => {   // one cabinet: body, grille set in, cream piping round the grille, brass corners
+      add(new RoundedBoxGeometry(W, Hc, D, 3, .02), tolex, 0, y + Hc / 2, 0, 0, g);
+      add(new THREE.PlaneGeometry(W - .1, Hc - .1), grille, 0, y + Hc / 2, -D / 2 - .002, Math.PI, g);
+      for (const [px, py, sw, sh] of [[0, y + Hc - .05, W - .08, .012], [0, y + .05, W - .08, .012], [-(W / 2 - .05), y + Hc / 2, .012, Hc - .08], [W / 2 - .05, y + Hc / 2, .012, Hc - .08]]) add(new THREE.BoxGeometry(sw, sh, .01), piping, px, py, -D / 2 - .004, 0, g);
+      for (const sx of [-1, 1]) for (const sy of [0, 1]) for (const sz of [-1, 1]) add(corner, brass, sx * (W / 2 - .02), y + (sy ? Hc - .02 : .02), sz * (D / 2 - .02), 0, g); };
+    const tower = x => { const g = new THREE.Group(); g.position.set(x, 0, Z1 - .62); g.rotation.y = x < 0 ? -.12 : .12; root.add(g);
+      const W = .78, D = .4;
+      add(new RoundedBoxGeometry(W + .06, .05, D + .06, 2, .01), brass, 0, .025, 0, 0, g);     // a brass plinth
+      cab(g, .05, W, .78, D); cab(g, .85, W, .78, D);                                           // two 4x12s
+      // the head: tolex box, a brass control panel across its face, six knobs, a red jewel and a cream handle
+      const hy = 1.65, HH = .28; add(new RoundedBoxGeometry(W, HH, D - .04, 3, .02), tolex, 0, hy + HH / 2, .02, 0, g);
+      add(new THREE.PlaneGeometry(W - .08, .14), panel, 0, hy + HH / 2 - .02, -(D - .04) / 2 + .018, Math.PI, g);
+      for (let i = 0; i < 6; i++) { const k = add(knobG, knobM, -.19 + i * .087, hy + HH / 2, -(D - .04) / 2 + .003, 0, g); k.rotation.x = Math.PI / 2; }
+      const jw = add(new THREE.SphereGeometry(.018, 16, 10), jewel, -.31, hy + HH / 2 + .01, -(D - .04) / 2 + .002, 0, g); jw.scale.z = .6;
+      add(new THREE.BoxGeometry(.3, .028, .05), piping, 0, hy + HH + .016, .02, 0, g);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(corner, brass, sx * (W / 2 - .02), hy + HH - .02, .02 + sz * ((D - .04) / 2 - .02), 0, g); };
     tower(-2.85); tower(2.85);
     const sg = new THREE.Group(); sg.position.set(0, 0, Z1 - .62); root.add(sg);
     add(new RoundedBoxGeometry(.78, .62, .62, 4, .04), front, 0, .33, 0, 0, sg);
@@ -173,7 +202,7 @@ export function buildAfterHours(w, { R0, L }) {
   // ---- the bar (right wall): a fluted walnut front, a thick black marble top with a brass edge, the Kazaar name glowing on its face;
   //      behind it a backlit amber onyx wall with three walnut shelves of bigger bottles and crystal, well spaced
   const bar = { shelves: [], counter: null };
-  { const x0 = -6.5, za = 22.4, zb = 28.0, len = zb - za, zc = (za + zb) / 2;
+  { const x0 = -6.5, za = 22.4, zb = Z1 - .08, len = zb - za, zc = (za + zb) / 2;   // (2026-12-10, his call: the bar runs all the way into the far corner)
     add(new THREE.BoxGeometry(.7, .98, len), new THREE.MeshStandardMaterial({ color: '#1a1210', roughness: .6, envMap: env }), x0, .49, zc);
     { const n = Math.floor(len / .085), fl = new THREE.CylinderGeometry(.042, .042, .86, 12, 1, false, 0, Math.PI); fl.translate(0, .55, 0);
       const im = new THREE.InstancedMesh(fl, walnut, n), M = new THREE.Matrix4();
@@ -239,7 +268,7 @@ export function buildAfterHours(w, { R0, L }) {
 
   // ---- the designer glass piece: as tall as the top of the screen, a sculpture on a low black stone disc in the far-right corner,
   //      amber at the foot fading to smoke at the top, two inline chambers, a coil of glass round its neck, a soft beam of light on it
-  { const gx = -4.6, gz = 29.75, g = new THREE.Group(); g.position.set(gx, 0, gz); root.add(g);
+  { const gx = -4.75, gz = 29.55, g = new THREE.Group(); g.position.set(gx, 0, gz); g.scale.set(1.5, 1, 1.5); root.add(g);   // (2026-12-10, his call: wider, a proper sculpture)
     add(new THREE.CylinderGeometry(.5, .52, .06, 64), new THREE.MeshStandardMaterial({ color: '#0d0c0c', roughness: .2, envMap: env }), 0, .03, 0, 0, g);
     const prof = [[0, 0], [.3, 0], [.34, .03], [.33, .12], [.36, .34], [.3, .56], [.16, .74], [.08, .86], [.065, 1.2], [.15, 1.42], [.16, 1.6], [.1, 1.76], [.06, 1.9], [.055, 2.3], [.12, 2.46], [.12, 2.6], [.07, 2.72], [.045, 2.86], [.04, 3.45], [.075, 3.6], [.09, 3.68], [.078, 3.7]].map(([r, y]) => new THREE.Vector2(r, y));
     const geo = new THREE.LatheGeometry(prof, 64), col = [], P = geo.attributes.position;
@@ -283,13 +312,13 @@ export function buildAfterHours(w, { R0, L }) {
     const v = tv.video, near = w.camera.position.distanceTo(TVPOS) < 24 && w.zoneVis?.('backroom') !== false, here = (w.place === 'backroom' || near) && !document.body.classList.contains('case-open');
     if (here && v.paused) { if (v.preload === 'none') { v.preload = 'auto'; v.load(); } v.play().catch(() => { tv.blocked = true; v.muted = true; v.play().catch(() => {});   // (no sound allowed yet: play silently, and give it its sound at the next tap or click)
       const wake = () => { tv.blocked = false; v.muted = false; v.play().catch(() => {}); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); }; addEventListener('pointerdown', wake); addEventListener('keydown', wake); }); }
-    else if (!here && !v.paused) v.pause();
+    else if (!here && !v.paused && getVol(v) < .01) v.pause();   // (2026-12-10) walking out it fades away first, never a hard stop
     const on = here && v.readyState >= 2 ? 1 : 0;
     tv.screen.material.color.setScalar(THREE.MathUtils.lerp(tv.screen.material.color.r, on, 1 - Math.exp(-dt * 2)));
     // (2026-11-30, his call) the song plays even with the museum's sound off: heard from the door, fuller as you walk in
-    const dist = w.camera.position.distanceTo(TVPOS), want = here ? THREE.MathUtils.clamp(1.15 - (dist - 5) / 16, .12, 1) : 0;
-    if (!tv.blocked) v.muted = false; v.volume = THREE.MathUtils.clamp(v.volume + (want - v.volume) * (1 - Math.exp(-dt * 1.5)), 0, 1);
-    const dk = !v.paused && v.volume > .05; if (dk !== tv.ducked) { tv.ducked = dk; w.ui.duck?.(dk); }
+    const dist = w.camera.position.distanceTo(TVPOS), pres = w.roomPresence ? w.roomPresence('backroom') : 1, want = here ? THREE.MathUtils.clamp(1.15 - (dist - 5) / 16, 0, 1) * (.18 + .82 * pres) : 0;   // (2026-12-10) a hint from the Rotunda, swelling as you walk in
+    if (!tv.blocked) v.muted = false; { let vv = THREE.MathUtils.clamp(getVol(v) + (want - getVol(v)) * (1 - Math.exp(-dt * 1.2)), 0, 1); if (!here && vv < .02) vv = 0; setVol(v, vv); }   // (iPhone/iPad: through a gain)
+    const dk = !v.paused && getVol(v) > .05; if (dk !== tv.ducked) { tv.ducked = dk; w.ui.duck?.(dk); }
     if (on && t - tv.st > 1.2) { tv.st = t; try { tv.sx.drawImage(v, 0, 0, 8, 5); const d = tv.sx.getImageData(0, 0, 8, 5).data; let r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; } const n = d.length / 4 * 255; tv.col.setRGB(r / n, g / n, b / n, THREE.SRGBColorSpace); } catch (e) {} }
     meters.forEach((m, i) => (m.scale.y = .25 + .75 * Math.abs(Math.sin(t * (3.1 + i * .7) + i) * Math.sin(t * 1.3 + i * 2))));
     const k = 1 - Math.exp(-dt * 1.2); tv.glow.material.color.lerp(tv.col, k); tv.floor.material.color.lerp(tv.col, k);
@@ -389,7 +418,7 @@ export async function furnishAfterHours(w, A, kazaar, matches) {
     w.prop('throw_pillows_01', { env: .6 }).then(pl => { if (!pl) return; fit(pl, .42); pl.position.set(b.min.x + .42, b.min.y + .4, cz + .05); pl.rotation.y = .35; root.add(pl); w.compileOnly([pl]); }); });
   await place('mid_century_lounge_chair', { env: .9 }, .95, 2.25, 27.45, -2.35);
   await place('mid_century_lounge_chair', { env: .9 }, .95, -2.25, 27.45, 2.35);
-  for (const z of [24.4, 25.9, 27.4]) await place('bar_chair_round_01', { env: .9 }, .8, -5.7, z, Math.PI / 2);
+  for (const z of [24.4, 25.9, 27.4, 28.9]) await place('bar_chair_round_01', { env: .9 }, .8, -5.7, z, Math.PI / 2);
   w.prop('pachira_aquatica_01', { env: .85 }).then(o => { if (!o) return;   // (the file holds two variants side by side: keep the taller one, centred on its own base, beside the right speaker)
     o.updateMatrixWorld(true); const kids = o.children.length > 1 ? o.children : (o.children[0]?.children || []);
     if (kids.length > 1) { let best = null, bh = -1; for (const k of kids) { const b = new THREE.Box3().setFromObject(k), h = b.max.y - b.min.y; if (h > bh) { bh = h; best = k; } } kids.slice().forEach(k => { if (k !== best) k.parent.remove(k); }); }
@@ -456,11 +485,11 @@ export async function furnishAfterHours(w, A, kazaar, matches) {
   // (2026-12-02, his call) his own work on the table instead: his ₹ bundles, Fork Yeah takeaway (burger, fries, a cup), two Kazaars
   const cvT = (w_, h_, draw) => { const c = document.createElement('canvas'); c.width = w_; c.height = h_; const x = c.getContext('2d'); draw(x, w_, h_); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.redraw = () => { draw(x, w_, h_); t.needsUpdate = true; }; return t; };
   // -- currency: two banded stacks and a loose pair, his three designs on top (the same pictures as Hall 05's teller counter)
-  { const g = new THREE.Group(); g.position.set(X - .57, Y, Z - .1); g.rotation.y = .25; root.add(g);   // (2026-12-02: two bundles, at the right end)
-    const edgeT = cvT(512, 128, (x, w_, h_) => { for (let i = 0; i < h_; i += 1.4) { x.fillStyle = `hsl(${212 + Math.random() * 14},${10 + Math.random() * 14}%,${52 + Math.random() * 26}%)`; x.fillRect(0, i, w_, 1.4); }   // the edge: a hundred notes, one fine line each
+  { const g = new THREE.Group(); g.position.set(X + .5, Y, Z - .2); g.rotation.y = -.12; g.scale.setScalar(1.2); root.add(g);   // (2026-12-10, his call: the front-left corner of the table, bigger and crisper)
+    const edgeT = cvT(512, 128, (x, w_, h_) => { for (let i = 0; i < h_; i += 1.4) { x.fillStyle = `hsl(${30 + Math.random() * 20},${18 + Math.random() * 16}%,${38 + Math.random() * 22}%)`; x.fillRect(0, i, w_, 1.4); }   // the edge: a hundred notes, one fine line each
       x.fillStyle = 'rgba(60,50,40,.08)'; for (let k = 0; k < 40; k++) x.fillRect(Math.random() * w_, 0, 1 + Math.random() * 2, h_); });
     const edgeM = new THREE.MeshStandardMaterial({ map: edgeT, roughness: .9 }), bandM = new THREE.MeshStandardMaterial({ color: '#efe3c2', roughness: .8 });
-    const tops = [1, 2, 3].map(k => { const t = w.loader.load(`assets/wall/currency/bundle_${k}.jpg`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshStandardMaterial({ map: t, roughness: .7 }); });
+    const tops = [1, 2, 3].map(k => { const t = w.loader.load(`assets/wall/currency/bundle_${k}.jpg`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshStandardMaterial({ map: t, roughness: .5, envMap: env, envMapIntensity: .2 }); });
     const BW = .24, BH = .018, BD = .106, geo = new THREE.BoxGeometry(BW, BH, BD), bandG = new THREE.BoxGeometry(.03, BH + .0014, BD + .0014), BX = (337 / 768 - .5) * BW;   // (the picture's own paper band sits left of centre)
     const bandT = cvT(64, 256, (x, w_, h_) => { x.fillStyle = '#efe3c2'; x.fillRect(0, 0, w_, h_); x.fillStyle = 'rgba(120,90,40,.25)'; x.fillRect(0, 0, w_, 3); x.fillRect(0, h_ - 3, w_, 3); }), bandS = new THREE.MeshStandardMaterial({ map: bandT, roughness: .75 });
     const bundle = (k, x, y, z, ry) => { const b = new THREE.Group(); b.position.set(x, y, z); b.rotation.y = ry; g.add(b);

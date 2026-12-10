@@ -61,7 +61,7 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
   const live = kept.filter(l => !l.eye);                    // n a v g d: the ones you can play with
   for (const l of live) Object.assign(l, { ox: 0, oy: 0, vx2: 0, vy2: 0, r: 0, vr: 0, sq: 0, vsq: 0 });
 
-  let swarm = null, preSwarm = null, preAsked = false;
+  let swarm = null, preSwarm = null, preAsked = false, leftFor = null;
   addEventListener('resize', () => { if (!swarm && preSwarm) { preSwarm.destroy(); preSwarm = null; preAsked = false; } });
   let t = 0, extra = 0, raf, done = false, fellSound = false, last = 0, clock = 0, mode = 'morph';
   let mx = -1e4, my = -1e4, pmx = mx, scatterT = -9, hintNav = 0, hintGod = 0;
@@ -139,8 +139,8 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
     if (swarm) {   // the letters crumble into the swarm, and the swarm is the word from here on
       const crumble = clamp01((t - BURST) / .35);
       if (crumble < 1) for (const l of letters) { if (l.ch === ' ') continue; x.save(); x.globalAlpha = (1 - crumble) * (1 - fadeOut); x.fillStyle = INK; x.font = font(fs0); x.fillText(l.ch, l.x0, l.b0); x.restore(); }
-      if (v && v.sc > 1.002) swarm.leave();
-      swarm.update(Math.min(.05, frame.dt || .016)); swarm.draw(1 - clamp01((fadeOut - .75) / .25));   // the butterflies stay while they pour into the eye
+      if (v && v.sc > 1.002 && !leftFor) { const pts = window.__ngPlanPts?.(W, H); leftFor = pts?.length ? 'plan' : 'eye'; swarm.leave(pts); if (leftFor === 'plan') cv.style.zIndex = 23; }
+      swarm.update(Math.min(.05, frame.dt || .016)); swarm.draw(leftFor === 'plan' ? 1 : 1 - clamp01((fadeOut - .75) / .25));   // (drawing the plan: they stay until main.js fades them into its lines)   // the butterflies stay while they pour into the eye
     }
     for (const l of (swarm ? [] : letters)) {
       if (l.ch === ' ') continue;
@@ -395,5 +395,5 @@ export function playNameMorph(layout, { onDone, sound, view, hold, progress, qui
   }
   addEventListener('resize', () => { if (mode === 'play') home(); });
   raf = requestAnimationFrame(frame);
-  return { skip() { extra = 99; }, destroy, lineAt: () => ({ y: (base0 + fs0 * .22) / dpr, w: W * .62 / dpr }) };
+  return { skip() { extra = 99; }, destroy, get swarm() { return swarm; }, get planning() { return leftFor === 'plan'; }, lineAt: () => ({ y: (base0 + fs0 * .22) / dpr, w: W * .62 / dpr }) };
 }

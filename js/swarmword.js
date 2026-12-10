@@ -11,6 +11,7 @@
    Sprites, not shapes: hundreds of butterflies stay light on slow laptops.
    ========================================================= */
 const INK = '#150908';
+const RIPPLE_RINGS = false;   // (2026-12-10, his call) a tap no longer draws red rings on the paper: the butterflies lifting off are the wave
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), easeIO = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 const sstep = (a, b, v) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 
@@ -123,7 +124,7 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
   const hv = new Float32Array(6);   // how much each letter is "breathing" (hovered)
 
   // where the butterflies sit: in navgod (goal) and in every letter of the full name (source)
-  const step = Math.max(4.5 * dpr, fs * .046);
+  const step = Math.max(4.5 * dpr, fs * .046);   // (2026-12-10: smaller + denser tried and dropped, his call: too small, gaps)
   const goal = sample([LX[0] - fs * .2, T.base - fs * 1.15, LX[6] - LX[0] + fs * .4, fs * 1.65], x => { x.fillStyle = '#000'; word(x); }, step);
   const goalBy = [[], [], [], [], [], []]; for (const p of goal) goalBy[letterAt(p[0])].push(p);
   const fs0 = parseFloat((/([\d.]+)px/.exec(sources[0].font) || [0, 40])[1]), srcK = clamp(fs0 / fs, .2, 1);
@@ -197,6 +198,7 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
 
   try { ctx.save(); ctx.globalAlpha = .003; ctx.drawImage(atlas, 0, 0, 2, 2); ctx.drawImage(shade, 0, 0, 2, 2); ctx.drawImage(mask, 0, 0, 2, 2); ctx.restore(); } catch (e) {}   // to the GPU now, not on the first flying frame
   const EX = W / 2, EY = H / 2, RM = Math.min(H * .2, W * .3), IRIS_IN = .2, IRIS_OUT = .8, GUIDE_R = .45, GUIDE_T = 1.15;
+  let planMode = false, planLeft = 0, planA = 1, orb = null; const ORBIT = 1.8;   // (s) circling the map before they land
   let guideFired = false, t = 0, leaving = 0, leaveT = 0, landedAt = 0, nextWander = 0, nextFollow = 0, nextCourt = 4, waves = [], ripples = [];
   let st0 = 0, off = 0;   // the story clock, and how long the replay first takes to bring everyone back to the full name
   const M = { x: W / 2, y: H / 2, px: W / 2, py: H / 2, has: false, movedAt: -9 };
@@ -387,7 +389,7 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
       if (best) best.wand = { follow: true, t0: t, dur: 3.5 + Math.random() * 2, r: (45 + Math.random() * 35) * dpr, w: (2 + Math.random()) * (Math.random() < .5 ? -1 : 1), p: Math.random() * 6.28 };
     }
     const lt = t - leaveT;
-    if (leaving && !guideFired && lt > GUIDE_T) { guideFired = true; onGuide && onGuide(EX / dpr, (EY - RM * GUIDE_R) / dpr); }
+    if (leaving && !planMode && !guideFired && lt > GUIDE_T) { guideFired = true; onGuide && onGuide(EX / dpr, (EY - RM * GUIDE_R) / dpr); }
     for (let i = 0; i < N; i++) {
       const f = flies[i];
       if (f.st === 'away' && !(f.role === 'extra' && f.story)) continue;
@@ -395,6 +397,23 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
       if (f.h > 2 && M.has && !leaving) { const dx = f.x + f.ox - M.x, dy = f.y + f.oy - M.y, d = Math.hypot(dx, dy), R = 110 * dpr;
         if (d < R && !(f.wand && (f.wand.follow || f.wand.gather || f.wand.court))) { const p = (1 - d / R) * 900 * dpr * dt; f.ox += dx / (d || 1) * p; f.oy += dy / (d || 1) * p; } }
       const dk = Math.exp(-dt * 2.6); f.ox *= dk; f.oy *= dk;
+      if (leaving && planMode) {   // (2026-12-09, his call) entering: they lift off "navgod" and land along the museum's walls, drawing its plan
+        if (f.st === 'away') continue;
+        if (!f.pt) { f.la = Math.max(0, f.la - dt * 3); wings(f, dt, true, true); continue; }   // (more butterflies than wall: the spare ones melt away)
+        const k = clamp((lt - f.pd) / f.pdur, 0, 1), e = easeIO(k), a = 1 - e;
+        if (k <= 0) {   // first they circle the map as it comes out to the middle, a loose ring, each at its own height
+          const oa = f.oa + lt * 1.35, R = orb.r * f.orf * (1 + .04 * Math.sin(lt * 2.3 + f.oa * 3)), tx = orb.x + Math.cos(oa) * R, ty = orb.y + Math.sin(oa) * R * .94;
+          steer(f, tx, ty, .3); const fol = Math.min(1, dt * (1.4 + lt * 1.2)); f.x += (tx - f.x) * fol; f.y += (ty - f.y) * fol;
+          f.h += (110 * dpr * f.orf - f.h) * Math.min(1, dt * 3); wings(f, dt, true, false); f.lx = f.x; f.ly = f.y; f.cset = false; continue; }
+        if (!f.cset) { f.cset = true; const mx = (f.lx + f.pt[0]) / 2, my = (f.ly + f.pt[1]) / 2, dx = f.pt[0] - f.lx, dy = f.pt[1] - f.ly;   // off the ring, curving in to its spot
+          f.cx = mx - dy * .3; f.cy = my + dx * .3; }
+        const nx = a * a * f.lx + 2 * a * e * f.cx + e * e * f.pt[0], ny = a * a * f.ly + 2 * a * e * f.cy + e * e * f.pt[1];
+        if (k < 1) { steer(f, nx, ny, .3); f.x = nx; f.y = ny; f.h = Math.sin(k * Math.PI) * 140 * dpr; f.k = f.k0 + (f.pk - f.k0) * e; wings(f, dt, true, k > .75); }
+        else { if (!f.landed) { f.landed = true; planLeft--; } f.x = f.pt[0]; f.y = f.pt[1]; f.h = 0; f.k = f.pk;
+          f.ang += (f.pa - f.ang) * Math.min(1, dt * 8); f.fold += (.55 + .35 * Math.sin(t * f.bw * 2 + f.bask) - f.fold) * Math.min(1, dt * 4); }   // basking on the wall
+        f.la = planA;
+        continue;
+      }
       if (leaving) {   // entering: a spinning ring forms round the centre, then they spiral down and become the eye's iris
         if (f.st === 'away') continue;
         const spinA = f.ra + lt * (2.2 + Math.max(0, lt - .45) * 4), ring = Math.min(W, H) * .27;
@@ -472,7 +491,7 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
     const par = M.has && !leaving ? [(M.x - W / 2) / W, (M.y - H / 2) / H] : [0, 0];
     ctx.save(); ctx.globalAlpha = alpha;
     // ripples on the paper
-    for (const r of ripples) { const R = (t - r.t0) * 650 * dpr, k = R / Math.hypot(W, H); if (k >= 1) continue;   // the ring is exactly where butterflies take off
+    for (const r of RIPPLE_RINGS ? ripples : []) { const R = (t - r.t0) * 650 * dpr, k = R / Math.hypot(W, H); if (k >= 1) continue;   // the ring is exactly where butterflies take off
       ctx.strokeStyle = '#8f140c';
       for (const [o, a] of [[0, .32], [-14 * dpr, .14], [-30 * dpr, .06]]) { if (R + o <= 0) continue; ctx.globalAlpha = alpha * a * (1 - k) * (1 - k); ctx.lineWidth = dpr * (1.6 - k); ctx.beginPath(); ctx.arc(r.x, r.y, R + o, 0, 6.29); ctx.stroke(); } }
     // shadows on the paper for every butterfly in the air
@@ -507,7 +526,10 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
     const sitting = f => f.sat && !f.wand && !f.free && !leaving;
     wx.setTransform(1, 0, 0, 1, 0, 0); wx.clearRect(0, 0, bw, bh); wx.globalCompositeOperation = 'source-over';
     for (const f of homed) if (sitting(f)) { const s = shown * f.s * f.k; wx.setTransform(Math.cos(f.ang), Math.sin(f.ang), -Math.sin(f.ang), Math.cos(f.ang), f.x - bx, f.y - by); wx.drawImage(atlas, frame(f) * spx, f.sp * spx, spx, spx, -s / 2, -s / 2, s, s); }
-    wx.setTransform(1, 0, 0, 1, 0, 0);   // (whole butterflies, as above)
+    wx.setTransform(1, 0, 0, 1, 0, 0);
+    // (2026-12-10, his call) the ones SITTING in "navgod" are trimmed to the letters' outline so the word reads; the moment one
+    // lifts off (a tap, the cursor, a wander) it is drawn whole, in the air, as before
+    wx.globalCompositeOperation = 'destination-in'; wx.drawImage(mask, 0, 0); wx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha; ctx.drawImage(wl, bx, by);
     // the butterflies in the air (and the ones still telling the story)
     for (const f of flies) {
@@ -523,7 +545,24 @@ export function createSwarm({ canvas, ctx, dpr, sources, target, sound, onGuide 
   return {
     update(dt) { if (leaving) leaving = Math.min(1, leaving + dt * .9); update(dt); },
     draw, get landed() { return !!landedAt; },
-    leave() { if (!leaving) { leaving = .001; leaveT = t; gathering = false;
+    // pts: [[x, y, wallAngle], ...] in canvas px: they draw the plan instead of becoming the iris
+    get planLanded() { return planMode && planLeft <= 0; },
+    planFade(a) { planA = a; },
+    leave(pts) { if (!leaving && pts && pts.length) { leaving = .001; leaveT = t; gathering = false; planMode = true;
+      const live = flies.filter(f => f.st !== 'away'), cx = W / 2, cy = H / 2, ang = (x, y) => Math.atan2(y - cy, x - cx);
+      orb = { x: cx, y: cy, r: Math.max(...pts.map(p => Math.hypot(p[0] - cx, p[1] - cy))) * 1.1 };
+      const P = pts.slice().sort((p, q) => ang(p[0], p[1]) - ang(q[0], q[1])), F = live.slice().sort((f, g) => ang(f.x, f.y) - ang(g.x, g.y));
+      // paired in order round the centre: the swarm opens out like a flower, with no crossings; spread evenly along the walls
+      const pk = Math.max(.3, Math.min(.9, 11 * dpr / shown));
+      F.forEach((f, i) => { f.wand = null; f.free = 0; f.story = false; f.sat = false;
+        const p = P[Math.floor(i * P.length / F.length)];
+        f.pt = [p[0] + (Math.random() - .5) * dpr * 1.5, p[1] + (Math.random() - .5) * dpr * 1.5]; f.pa = p[2] + (Math.random() < .5 ? 0 : Math.PI);
+        f.lx = f.x; f.ly = f.y; const mx = (f.x + f.pt[0]) / 2, my = (f.y + f.pt[1]) / 2, d = Math.hypot(f.pt[0] - f.x, f.pt[1] - f.y);
+        f.cx = mx + (Math.random() - .5) * d * .5; f.cy = my - d * (.25 + Math.random() * .25);
+        f.oa = Math.atan2(f.y - cy, f.x - cx); f.orf = .98 + Math.random() * .2;
+        f.pd = ORBIT + f.o * .35 + Math.random() * .3; f.pdur = 1.05 + Math.random() * .4; f.k0 = f.k; f.pk = pk * (.85 + Math.random() * .3); planLeft++; });
+      return; }
+      if (!leaving) { leaving = .001; leaveT = t; gathering = false;
       const live = flies.filter(f => f.st !== 'away'), nIris = Math.round(clamp(live.length * .55, 60, 340));
       live.sort(() => Math.random() - .5);
       live.forEach((f, i) => { f.wand = null; f.free = 0; f.story = false; f.ra = Math.atan2(f.y - EY, f.x - EX) + (Math.random() - .5) * .3;

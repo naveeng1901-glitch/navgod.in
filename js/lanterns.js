@@ -19,7 +19,7 @@ const VS = `
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
 const FS = `
-  uniform float uBright;
+  uniform float uBright; uniform vec3 uTint;
   varying vec3 vP; varying vec3 vN; varying vec3 vW; varying float vRibs; varying float vSeed;
   void main(){
     float lat = acos(clamp(vP.y, -1., 1.));                    // 0 at the top .. pi at the bottom
@@ -39,20 +39,22 @@ const FS = `
     if (!gl_FrontFacing) col = vec3(1.1, .88, .58) * (1.05 + .3 * low);   // the inside, seen through the opening: bright and warm
     // a thin wire rim around the opening
     col = mix(col, vec3(.28, .24, .2), smoothstep(2.66, 2.7, lat) * (1. - smoothstep(2.72, 2.74, lat)));
-    gl_FragColor = vec4(col * uBright, 1.);
+    gl_FragColor = vec4(col * uBright * uTint, 1.);
   }`;
 
 export async function buildLanterns(scene, url, halls, time) {
   let data = {};
   try { data = await (await fetch(url, { cache: 'no-store' })).json(); } catch (e) { return []; }
   const made = [];
-  const mat = new THREE.ShaderMaterial({ uniforms: { uTime: time, uBright: { value: .8 } }, vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide });
+  const mat = new THREE.ShaderMaterial({ uniforms: { uTime: time, uBright: { value: .8 }, uTint: { value: new THREE.Color(1, 1, 1) } }, vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide });
   const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff4e2').multiplyScalar(2.4) });
   for (const [hid, list] of Object.entries(data)) {
     if (!list.length) continue;
     const geo = new THREE.SphereGeometry(1, 56, 40);
     const n = list.length;
-    const mesh = new THREE.InstancedMesh(geo, mat, n);
+    const TINT = { identity: [1, .66, .38] }[hid];   // (2026-12-10) Hall 02 at night: its lanterns glow amber (same shader, only the numbers differ)
+    const hm = TINT ? mat.clone() : mat; if (TINT) { hm.uniforms.uTime = time; hm.uniforms.uTint.value.setRGB(...TINT); }
+    const mesh = new THREE.InstancedMesh(geo, hm, n);
     const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), bulbMat, n);
     const aR = new Float32Array(n), aSeed = new Float32Array(n);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -67,6 +69,7 @@ export async function buildLanterns(scene, url, halls, time) {
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(aSeed, 1));
     mesh.instanceMatrix.needsUpdate = true; bulbs.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false; bulbs.frustumCulled = false;
+    if (hid === 'identity') continue;   // (2026-12-10) Hall 02 is an open street at night now: stars overhead, no lantern cloud
     scene.add(mesh); scene.add(bulbs); made.push(mesh, bulbs);
     if (halls && halls[hid]) halls[hid].lanterns = mesh;
   }

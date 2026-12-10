@@ -14,24 +14,78 @@ export function ryndiaExtras(world, g, { L, W, PW, PH, z0, z1, T, HALL_H }) {
   const rnd = (a, b) => a + Math.random() * (b - a);
   const env = (world.makeCaseEnvNow?.(), world.caseEnv);
 
-  // ---- 1 · rain clouds under the ceiling: two drifting layers, heavy grey bellies, lit a little warmer at their thin edges ----
-  for (const [y, op, sc, sp] of (small ? [[HALL_H - .7, .9, .32, 1]] : [[HALL_H - .45, 1., .26, 1], [HALL_H - 1.15, .7, .4, 1.6]])) {
+  // ---- 1 · (2026-12-10, his ask: better clouds) a pale monsoon sky overhead and real cumulus drifting under it: soft billowing puffs,
+  //          bright tops, grey rain bellies; a thin haze layer kept on the bigger devices. Sprites, so they read round from anywhere ----
+  { const c = document.createElement('canvas'); c.width = 128; c.height = 512; const x = c.getContext('2d');
+    const gr = x.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#f3f4ee'); gr.addColorStop(.35, '#d9e1e2'); gr.addColorStop(1, '#a9b8bf'); x.fillStyle = gr; x.fillRect(0, 0, 128, 512);   // brighter over the hills at the far end
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(W - .02, L - .05), new THREE.MeshBasicMaterial({ map: t }));
+    sky.rotation.x = Math.PI / 2; sky.rotation.z = Math.PI; sky.position.set(0, HALL_H - .04, 0); sky.raycast = () => {}; g.add(sky); out.push(sky); }
+  const puff = seed => {   // one cumulus, drawn from a few dozen soft blobs: white where the light hits the top, blue-grey underneath
+    let r0 = (seed * 1e6) | 0; const rr = () => { r0 = (r0 + 0x6D2B79F5) | 0; let t = Math.imul(r0 ^ (r0 >>> 15), 1 | r0); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };   // mulberry32
+    const c = document.createElement('canvas'), w = small ? 256 : 512, h = w * .62; c.width = w; c.height = h; const x = c.getContext('2d');
+    const tower = u => Math.exp(-Math.pow((u - .5) / .26, 2));   // taller in the middle
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 70; i++) {
+      const u = .12 + rr() * .76, top = .72 - tower(u) * (.42 + rr() * .12), v = top + rr() * (.74 - top), r = w * (.05 + rr() * .07) * (1 - (v - .3) * .5);
+      const k = (v - .25) / .5, col = pass ? [255 - k * 70, 255 - k * 62, 255 - k * 50] : [150, 162, 176];
+      const px = u * w, py = v * h + (pass ? -r * .18 : r * .12), g2 = x.createRadialGradient(px, py, 0, px, py, r);
+      g2.addColorStop(0, `rgba(${col.map(Math.round)},${pass ? .55 : .35})`); g2.addColorStop(.6, `rgba(${col.map(Math.round)},${pass ? .3 : .18})`); g2.addColorStop(1, `rgba(${col.map(Math.round)},0)`);
+      x.fillStyle = g2; x.beginPath(); x.arc(px, py, r, 0, 6.29); x.fill(); }
+    x.globalCompositeOperation = 'destination-out';   // ragged, wispy edges
+    for (let i = 0; i < 160; i++) { const px = rr() * w, py = rr() * h, r = w * (.004 + rr() * .012); x.fillStyle = `rgba(0,0,0,${.08 + rr() * .15})`; x.beginPath(); x.arc(px, py, r, 0, 6.29); x.fill(); }
+    const fade = x.createLinearGradient(0, h * .7, 0, h); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,.9)'); x.fillStyle = fade; x.fillRect(0, h * .7, w, h * .3);   // a soft, flat underside
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  { const kinds = Array.from({ length: small ? 3 : 6 }, (_, i) => puff(.13 + i * .217)), n = small ? 12 : 28, drift = [];
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.SpriteMaterial({ map: kinds[i % kinds.length], transparent: true, depthWrite: false, opacity: rnd(.75, .95), color: new THREE.Color().setHSL(.56, .08, rnd(.86, 1)) });
+      const s = new THREE.Sprite(m), wd = rnd(2.6, 4.8); s.scale.set(wd, wd * .62, 1);
+      const x0 = rnd(-W / 2 + 1.4, W / 2 - 1.4), z0_ = -L / 2 + 1 + (i + rnd(0, 1)) / n * (L - 6.5);   // (kept clear of the far wall: the MEGHALAYA title stays readable)
+      s.position.set(x0, HALL_H - rnd(.8, 1.7), z0_); s.raycast = () => {}; g.add(s); out.push(s); drift.push([s, x0, z0_, rnd(0, 6.28), rnd(.5, 1)]); }
+    (world.tickers ||= []).push(t => { if (!g.visible) return; for (const [s, x0, zz, ph, sp] of drift) { s.position.x = x0 + Math.sin(t * .018 * sp + ph) * .7; s.position.z = zz + Math.sin(t * .011 * sp + ph * 2) * .4; } }); }
+  if (!small) {   // a thin haze between the clouds, barely there
     const m = new THREE.Mesh(new THREE.PlaneGeometry(W - .05, L - .1), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: T, uOp: { value: op }, uSc: { value: sc }, uSp: { value: sp } },
+      uniforms: { uTime: T },
       vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vW=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }',
-      fragmentShader: `uniform float uTime,uOp,uSc,uSp; varying vec2 vUv; varying vec3 vW; ${FBM}
-        void main(){
-          vec2 p=vW.xz*uSc+vec2(uTime*.012,uTime*.02)*uSp;
-          float d=fb(p+fb(p*.6-uTime*.006)*1.4);
-          float a=smoothstep(.25,.65,d);
-          vec3 belly=vec3(.36,.39,.42), lit=vec3(.86,.84,.8);
-          vec3 col=mix(lit,belly,smoothstep(.45,.85,d));
-          float e=smoothstep(0.,.06,vUv.x)*smoothstep(1.,.94,vUv.x)*smoothstep(0.,.04,vUv.y)*smoothstep(1.,.96,vUv.y);
-          gl_FragColor=vec4(col,a*e*uOp); }`,
+      fragmentShader: `uniform float uTime; varying vec2 vUv; varying vec3 vW; ${FBM}
+        void main(){ vec2 p=vW.xz*.3+vec2(uTime*.012,uTime*.02); float d=fb(p+fb(p*.6-uTime*.006)*1.4);
+          float e=smoothstep(0.,.08,vUv.x)*smoothstep(1.,.92,vUv.x)*smoothstep(0.,.05,vUv.y)*smoothstep(1.,.95,vUv.y);
+          gl_FragColor=vec4(vec3(.9,.92,.92),smoothstep(.4,.8,d)*e*.28); }`,
     }));
-    m.rotation.x = Math.PI / 2; m.position.set(0, y, 0); m.renderOrder = 4; m.raycast = () => {}; g.add(m); out.push(m);
+    m.rotation.x = Math.PI / 2; m.position.set(0, HALL_H - .6, 0); m.renderOrder = 4; m.raycast = () => {}; g.add(m); out.push(m);
   }
+
+  // ---- 1b · (2026-12-10, his "walls look off") the side walls lined like a Khasi house: woven bamboo matting (twill, sun-bleached
+  //          straw with darker strips), framed by dark timber posts and a top beam. Built once; no lights ----
+  { const S = small ? 512 : 1024, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+    let r0 = 777; const rr = () => { r0 = (r0 + 0x6D2B79F5) | 0; let t = Math.imul(r0 ^ (r0 >>> 15), 1 | r0); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    x.fillStyle = '#2c2116'; x.fillRect(0, 0, S, S);   // the dark gaps between strips
+    const N = 16, st = S / N, tone = () => { const k = rr(); return k < .12 ? [120, 88, 52] : [190 + rr() * 26, 166 + rr() * 22, 120 + rr() * 20]; };
+    const strip = (px, py, w, h, horiz, col) => {   // one strip, rounded by a gradient across it, with fine fibre lines along it
+      const gr = horiz ? x.createLinearGradient(0, py, 0, py + h) : x.createLinearGradient(px, 0, px + w, 0);
+      const [r, g2, b2] = col; gr.addColorStop(0, `rgb(${r * .62 | 0},${g2 * .6 | 0},${b2 * .58 | 0})`); gr.addColorStop(.45, `rgb(${r | 0},${g2 | 0},${b2 | 0})`); gr.addColorStop(1, `rgb(${r * .55 | 0},${g2 * .53 | 0},${b2 * .5 | 0})`);
+      x.fillStyle = gr; x.fillRect(px + 1, py + 1, w - 2, h - 2);
+      x.strokeStyle = 'rgba(60,40,20,.18)'; x.lineWidth = 1; for (let k = 0; k < 3; k++) { x.beginPath(); if (horiz) { const yy = py + 3 + rr() * (h - 6); x.moveTo(px, yy); x.lineTo(px + w, yy); } else { const xx = px + 3 + rr() * (w - 6); x.moveTo(xx, py); x.lineTo(xx, py + h); } x.stroke(); } };
+    const rowCol = Array.from({ length: N }, tone), colCol = Array.from({ length: N }, tone);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {   // 2-over-2 twill: each cell shows either the horizontal or the vertical strip, stepping one each row
+      const over = ((i + j) % 4) < 2; strip(i * st, j * st, st, st, over, over ? rowCol[j] : colCol[i]); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    const WH = HALL_H - .35, len = L - .3; t.repeat.set(len / .7, 1.15 / .7);
+    // (2026-12-10, his pick: misty forest) the matting stays only as a low dado; above it the Khasi hills open out: one wide photograph
+    //  (assets/runway/forest_side.jpg, from his ChatGPT), mirrored on the far side, seen between the timber posts like from a verandah
+    const mat = new THREE.MeshStandardMaterial({ map: t, roughness: .9, metalness: 0, color: '#c9c0ae' }), DADO = 1.15;
+    const fT = world.loader.load('assets/runway/forest_side.jpg'); fT.colorSpace = THREE.SRGBColorSpace; fT.anisotropy = 8;
+    const fM = new THREE.MeshBasicMaterial({ map: fT, color: new THREE.Color(.93, .95, .94) });
+
+    const wood = new THREE.MeshStandardMaterial({ color: '#3a281a', roughness: .7 });
+    for (const sx of [-1, 1]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(len, DADO), mat); m.rotation.y = -sx * Math.PI / 2; m.position.set(sx * (W / 2 - .03), DADO / 2, 0); m.raycast = () => {}; g.add(m); out.push(m);
+      const fh = WH - DADO, fw = Math.max(len, fh * 2.33);   // keep the photo's own proportions (2.33:1), centred along the wall
+      const fg = new THREE.PlaneGeometry(fw, fh); if (sx > 0) { const uv = fg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); }   // (the far side: the same photo mirrored in its UVs, so the KTX2 copy and the merge both work)
+      const f = new THREE.Mesh(fg, fM); f.rotation.y = -sx * Math.PI / 2; f.position.set(sx * (W / 2 - .035), DADO + fh / 2, 0); f.raycast = () => {}; g.add(f); out.push(f);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(.12, .1, len), wood); rail.position.set(sx * (W / 2 - .08), DADO, 0); g.add(rail); out.push(rail);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(.14, .2, len), wood); beam.position.set(sx * (W / 2 - .09), WH - .02, 0); g.add(beam); out.push(beam);
+      for (let z = -len / 2; z <= len / 2 + .01; z += len / 6) { const post = new THREE.Mesh(new THREE.BoxGeometry(.16, WH, .16), wood); post.position.set(sx * (W / 2 - .1), WH / 2, z); g.add(post); out.push(post); } } }
 
   // ---- 2 · the catwalk after rain: a glossy film over the runner, deep in the puddles, a faint sheen everywhere else ----
   { const c = document.createElement('canvas'); c.width = 256; c.height = 1024 * (small ? .5 : 1); const x = c.getContext('2d'), w = c.width, h = c.height;
@@ -58,28 +112,35 @@ export function ryndiaExtras(world, g, { L, W, PW, PH, z0, z1, T, HALL_H }) {
 
   // ---- 7 · a living-root bridge (the Khasi hills' own): roots of a rubber fig trained over the runway, twisting together into an arch,
   //          aerial roots hanging from it, moss on the tops. One merged mesh ----
+  // (2026-12-10, his notes) lower crown (3.3 m, was 3.9) so MEGHALAYA reads over it from every stop; roots taper (buttressed feet, slim at
+  //  the crown), thin roots spiral round the bundle, and the hanging roots now start inside the arch (they hung in the air before)
   const ZA = z1 - 3.4, bark = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 512; const x = c.getContext('2d');
-    x.fillStyle = '#7a6650'; x.fillRect(0, 0, 128, 512);
-    for (let i = 0; i < 70; i++) { x.strokeStyle = `rgba(${rnd(20, 40) | 0},${rnd(15, 30) | 0},${rnd(10, 20) | 0},${rnd(.3, .7)})`; x.lineWidth = rnd(1, 4); x.beginPath(); const sx = rnd(0, 128); x.moveTo(sx, 0); for (let y = 0; y <= 512; y += 32) x.lineTo(sx + Math.sin(y * .02 + i) * 6, y); x.stroke(); }
-    for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(${rnd(120, 150) | 0},${rnd(105, 125) | 0},${rnd(80, 95) | 0},.25)`; x.fillRect(rnd(0, 128), rnd(0, 512), rnd(4, 12), rnd(20, 60)); }
+    x.fillStyle = '#6e5a44'; x.fillRect(0, 0, 128, 512);
+    for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(${rnd(140, 170) | 0},${rnd(120, 140) | 0},${rnd(90, 105) | 0},.35)`; x.fillRect(rnd(0, 128), rnd(0, 512), rnd(6, 16), rnd(30, 90)); }   // pale, smooth ridges
+    for (let i = 0; i < 90; i++) { x.strokeStyle = `rgba(${rnd(15, 32) | 0},${rnd(10, 24) | 0},${rnd(6, 14) | 0},${rnd(.45, .85)})`; x.lineWidth = rnd(1, 3.5); x.beginPath(); const sx = rnd(0, 128); x.moveTo(sx, 0); for (let y = 0; y <= 512; y += 24) x.lineTo(sx + Math.sin(y * .025 + i) * 7, y); x.stroke(); }   // deep grooves
+    for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(20,14,8,${rnd(.3, .6)})`; x.beginPath(); x.ellipse(rnd(0, 128), rnd(0, 512), rnd(2, 5), rnd(1, 3), 0, 0, 6.29); x.fill(); }   // knots
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
-  { const geos = [], V = (x, y, z) => new THREE.Vector3(x, y, z), FOOT = 1.78, TOP = 3.9;
-    const root = (pts, r, seg = 40) => { const ge = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, small ? 5 : 7, false);
-      const col = [], p = ge.attributes.position, nrm = ge.attributes.normal;
-      for (let i = 0; i < p.count; i++) { const up = nrm.getY(i), moss = Math.max(0, up - .35) * 1.4; col.push(1 - moss * .55, .95 + moss * .1, .88 - moss * .6); }   // moss where the rain lands
+  { const geos = [], V = (x, y, z) => new THREE.Vector3(x, y, z), FOOT = 1.78, TOP = 3.05;
+    const archY = a => Math.sin(a) * TOP * (1 - .08 * Math.cos(a * 2));   // the arch line the main roots follow
+    const root = (pts, r, seg = 40, taper = () => 1) => { const curve = new THREE.CatmullRomCurve3(pts), RS = small ? 5 : 7, ge = new THREE.TubeGeometry(curve, seg, r, RS, false);
+      const col = [], p = ge.attributes.position, nrm = ge.attributes.normal, P = new THREE.Vector3(), Q = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) { const u = Math.floor(i / (RS + 1)) / seg, f = taper(u); curve.getPointAt(u, P); Q.fromBufferAttribute(p, i).sub(P).multiplyScalar(f).add(P); p.setXYZ(i, Q.x, Q.y, Q.z);
+        const up = nrm.getY(i), moss = Math.max(0, up - .3) * 1.5; col.push(1 - moss * .62, .95 + moss * .12, .86 - moss * .66); }   // moss where the rain lands
       ge.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geos.push(ge); };
-    const NR = small ? 14 : 24;
+    const feet = u => .75 + 1.0 * Math.pow(Math.abs(Math.cos(Math.PI * u)), 3);   // thick where they grip the ground, slim at the crown
+    const NR = small ? 14 : 26;
     for (let i = 0; i < NR; i++) {   // the main roots, each from one bank over to the other, braided around the arch line
-      const dz = rnd(-.6, .6), ph = rnd(0, 6.28), r = rnd(.04, .11), wid = rnd(.9, 1.1), pts = [];
-      for (let k = 0; k <= 12; k++) { const t = k / 12, a = Math.PI * t, x = -Math.cos(a) * FOOT * wid, y = Math.sin(a) * TOP * (1 - .08 * Math.cos(a * 2));
-        pts.push(V(x + Math.sin(t * 9 + ph) * .09, Math.max(0, y + Math.cos(t * 7 + ph) * .12), ZA + dz * (.45 + .55 * Math.abs(Math.cos(a))) + Math.sin(t * 6 + ph) * .2)); }   // the roots braid together at the crown, splay apart at the feet
-      pts[0].y = -.05; pts[12].y = -.05; pts[0].x -= rnd(.1, .4); pts[12].x += rnd(.1, .4);   // spreading out where they grip the ground
-      root(pts, r); }
-    for (let i = 0; i < (small ? 6 : 14); i++) {   // aerial roots hanging from the arch, a few reaching the ground
-      const a = rnd(.25, .75) * Math.PI, x0 = -Math.cos(a) * FOOT, y0 = Math.sin(a) * TOP - .05, z = ZA + rnd(-.3, .3), len = Math.random() < .3 ? y0 : rnd(.4, 1.4);
-      if (Math.abs(x0) < 1.05 && len > 1.1) continue;   // never down into the catwalk where the models walk
-      const pts = []; for (let k = 0; k <= 5; k++) { const t = k / 5; pts.push(V(x0 + Math.sin(t * 5 + i) * .05, y0 - len * t, z + Math.cos(t * 4 + i) * .04)); }
-      root(pts, rnd(.008, .02), 10); }
+      const dz = rnd(-.55, .55), ph = rnd(0, 6.28), r = rnd(.035, .1), wid = rnd(.92, 1.08), pts = [];
+      for (let k = 0; k <= 12; k++) { const t = k / 12, a = Math.PI * t, x = -Math.cos(a) * FOOT * wid, y = archY(a);
+        pts.push(V(x + Math.sin(t * 9 + ph) * .08, Math.max(0, y + Math.cos(t * 7 + ph) * .1), ZA + dz * (.4 + .6 * Math.abs(Math.cos(a))) + Math.sin(t * 6 + ph) * .16)); }   // braided at the crown, splayed at the feet
+      pts[0].y = -.05; pts[12].y = -.05; pts[0].x -= rnd(.15, .5); pts[12].x += rnd(.15, .5);
+      root(pts, r, 40, feet); }
+    for (let i = 0; i < (small ? 6 : 16); i++) {   // thin roots spiralling round the bundle, as the trained roots do
+      const ph = rnd(0, 6.28), turns = rnd(3, 6), rad = rnd(.12, .22), pts = [];
+      for (let k = 0; k <= 24; k++) { const t = k / 24, a = Math.PI * t, w = turns * 6.28 * t + ph;
+        pts.push(V(-Math.cos(a) * FOOT + Math.cos(w) * rad * Math.sin(a) * .6, Math.max(0, archY(a) + Math.sin(w) * rad), ZA + Math.cos(w + 1.3) * rad)); }
+      pts[0].y = -.05; pts[24].y = -.05; root(pts, rnd(.012, .025), 60); }
+    // (2026-12-10, his call) no hanging aerial roots: just the arch
     const geo = mergeGeometries(geos.map(ge => ge.index ? ge.toNonIndexed() : ge)); geos.forEach(ge => ge.dispose());
     const arch = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: .85, envMap: env, envMapIntensity: .55, emissive: '#2a2014', emissiveIntensity: 1 }));
     arch.name = 'root-bridge'; g.add(arch); out.push(arch);

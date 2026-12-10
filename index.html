@@ -17,7 +17,7 @@
   var q = new URLSearchParams(location.search).get('device'), ua = navigator.userAgent;
   var mob = q ? q !== 'desktop' : ((matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(ua) && navigator.maxTouchPoints > 0));
   var km = { 'bake_rot_shell': 1, 'bake_packaging_shell': 1, 'bake_packaging_floor': 1 };
-  var files = ['bake_rot_shell', 'bake_rot_floor', 'bake_cp_shell', 'bake_packaging_shell', 'bake_packaging_floor'].map(function (n) { return ((mob && km[n]) ? 'km/' : 'k/') + 'assets/museum/' + n + '.jpg.ktx2'; });
+  var files = ['bake_rot_shell', 'bake_rot_floor', 'bake_cp_shell', 'bake_packaging_shell', 'bake_packaging_floor'].map(function (n) { return (((mob && km[n]) || n === 'bake_rot_shell') ? 'km/' : 'k/') + 'assets/museum/' + n + '.jpg.ktx2'; });
   files.push('assets/museum/museum-glb.wasm');
   files.forEach(function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = f; document.head.appendChild(l); });
 } catch (e) {} })();
@@ -105,6 +105,7 @@
   <button id="cleanup" type="button">Clean up the table</button>
   <button id="to-heart" type="button">The heart · CenterPiece →</button>
 </div>
+<button id="cp-enter" type="button">Enter CenterPiece <span>→</span></button>
 
 <div id="mood" role="group" aria-label="Light level">
   <span>light</span>

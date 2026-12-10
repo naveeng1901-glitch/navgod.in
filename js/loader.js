@@ -1,144 +1,147 @@
 /* =========================================================
-   NAVGOD: the plan, drawn in ink while the museum prepares
-   Paper. Red hairline ink draws the museum from above: the round room and the beating heart,
-   then each hall in walking order with what is inside. The red butterfly flies round the plan,
-   leaving a fine ink trail: one full loop = ready. You can nudge it; it flutters off and comes back.
-   When ready, the butterfly's circle unrolls into one straight line and the plan folds into it:
-   that line is where the name is written next (the hand-off to the name morph).
-   No text. Two light 2D layers, so slow laptops are not slowed further.
+   NAVGOD: the museum seen from above, while it prepares (2026-12-09, his call: "use this exact one everywhere")
+   The picture is the real museum, rendered straight down with an orthographic camera (assets/museum/topview.webp: every
+   hall open, the Rotunda seen from inside). It comes up dark; as the museum loads, each room's light switches on in
+   walking order (halls 01-05, After Hours, the Rotunda last), with a warm bloom as it comes on.
+   When everything is in, the picture flies into the corner and becomes the map while the name plays. On Enter it comes
+   back to the middle, the butterflies draw its walls, and it dissolves into the museum itself (the 3D view lies exactly
+   under it). The closing credits use the same picture and the same lights, on black.
+   Light 2D only: the picture is cut into its rooms once (one small canvas each), then each frame is a few drawImage calls.
    ========================================================= */
-import { buildPlan, heartPath } from './plan.js';
+import { buildExactPlan } from './plan.js';
 
-const PAPER = '#ece8e2', RED = '#c8261b', INK = '#141110';   // the plan in black ink; the butterfly and its trail in red
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => 1 - Math.pow(1 - t, 3), easeIO = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const sm = v => v * v * (3 - 2 * v);
+const PLAN = buildExactPlan();
+export const PLAN_EXTENT = PLAN.extent;   // (main.js planFit: where the camera must be for the picture to lie on the museum)
+export const TOP_HALF = PLAN.extent + 40; // the picture covers [-TOP_HALF, TOP_HALF] plan units each way (100 units = 15 m), as captured
+const HALF = TOP_HALF;
 
-export function createLoader({ progress, ready, sound, lineAt } = {}) {
-  const dpr = Math.min(devicePixelRatio || 1, 1.5), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the picture: fetched the moment this module loads (it is the first thing anyone sees). 4096 px (sunlit, baked shadows) on
+// computers; a 2048 copy on phones and tablets (a quarter of the memory)
+export const TOPVIEW_SRC = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700 || Math.max(screen.width, screen.height) * (devicePixelRatio || 1) <= 2200 ? 'assets/museum/topview_m.webp' : 'assets/museum/topview.webp';   // (2026-12-10) the 2048 copy is sharp on any screen up to ~2200 px across: 0.5 MB less before the loader can show
+// the picture: fetched the moment this module loads (it is the first thing anyone sees)
+let IMG = null;
+const imgReady = new Promise(res => { const im = new Image(); im.decoding = 'async';
+  im.onload = () => (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => { IMG = im; res(im); });
+  im.onerror = () => res(null); im.src = TOPVIEW_SRC; });
+export const topviewReady = () => imgReady;
+
+// cut once into: the whole picture, its night version, and each room alone (with a little margin, so walls are included)
+let LAYERS = null;
+function layers() {
+  if (LAYERS || !IMG) return LAYERS;
+  const N = Math.min(matchMedia('(pointer: coarse)').matches ? 1536 : 2048, IMG.naturalWidth || 1536), k = N / (HALF * 2), P = ([u, v]) => [(u + HALF) * k, (v + HALF) * k];
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
+  const base = mk(N, N); base.getContext('2d').drawImage(IMG, 0, 0, N, N);
+  const night = mk(N, N); { const c = night.getContext('2d'); c.drawImage(base, 0, 0); c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(14,10,9,.74)'; c.fillRect(0, 0, N, N); }
+  const pad = 7 * k;   // ~1 m round each room: its walls and the doorway jambs light with it
+  const lit = PLAN.rooms.map(r => {
+    const pts = r.fill.map(P), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const bx = Math.max(0, Math.floor(Math.min(...xs) - pad)), by = Math.max(0, Math.floor(Math.min(...ys) - pad));
+    const c = mk(Math.min(N, Math.max(...xs) + pad) - bx, Math.min(N, Math.max(...ys) + pad) - by), g = c.getContext('2d');
+    g.translate(-bx, -by); g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+    g.fillStyle = '#000'; g.fill(); g.lineJoin = 'round'; g.lineWidth = pad * 2; g.strokeStyle = '#000'; g.stroke();
+    g.globalCompositeOperation = 'source-in'; g.drawImage(base, 0, 0);
+    return { c, bx, by };
+  });
+  return (LAYERS = { N, base, night, lit });
+}
+
+/* { progress, ready, sound }: loading. corner(): { x, y, s } (CSS px: the corner map's centre, and px per plan unit) — when
+   ready the picture flies there and waits, as the map, until enter(). Without corner it folds into the centre and goes.
+   { dark, auto: ms to light every room, bgIn, onFolded, z }: the closing credits. { settled }: already lit, in the middle. */
+export function createLoader({ progress, ready, sound, dark, auto, z, bgIn, onFolded, settled, corner } = {}) {
+  const PAPER = dark ? '#0a0807' : '#ece8e2';
+  if (auto) progress = () => (performance.now() - t0) / auto;
+  const dpr = Math.min(devicePixelRatio || 1, 2), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cv = document.createElement('canvas'); cv.id = 'ink-plan';
-  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:24;touch-action:none';
-  document.body.appendChild(cv); document.body.classList.add('ink-loading');
+  cv.style.cssText = `position:fixed;inset:0;width:100%;height:100%;z-index:${z ?? 24};touch-action:none` + (dark || settled ? ';pointer-events:none' : '');
+  document.body.appendChild(cv); if (!dark && !settled) document.body.classList.add('ink-loading');
   const x = cv.getContext('2d');
-  const ink = document.createElement('canvas'), ix = ink.getContext('2d');   // the soft bleed, at half resolution
-  let W = 0, H = 0, U = 1;
-  const resize = () => { W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr); ink.width = Math.round(W / 2); ink.height = Math.round(H / 2); U = Math.min(W, H * 1.15) / 1000; };
-  resize(); addEventListener('resize', resize);
+  let W = 0, H = 0;
+  const resize = () => { W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr); if (parked) wake(); };
+  addEventListener('resize', resize);
 
-  const { plan, ring, ring2, extent } = buildPlan();
-  plan.forEach((h, i) => { h.from = .16 + i * .135; h.to = h.from + .135; });
-  const heart = { from: 0, to: .16 };
+  const rooms = PLAN.rooms, OUT = .15, n = rooms.length;   // the first part of the load brings the picture up dark; the rest switches rooms on
+  const state = rooms.map((r, i) => ({ r, on: OUT + (i + 1) / (n + .4) * (1 - OUT), litT: settled ? -1e9 : 0 }));
+  const lightOf = (s, now) => { if (!s.litT) return 0; const t = (now - s.litT) / 1000; return reduced ? clamp(t * 3, 0, 1) : ease(clamp(t / .9, 0, 1)); };
+  const bloomOf = (s, now) => { if (!s.litT || reduced) return 0; const t = (now - s.litT) / 1000; return t < 0 ? 0 : Math.sin(clamp(t / 1.6, 0, 1) * Math.PI) * Math.exp(-t * .6); };
 
-  const M = { x: -1e4, y: -1e4, px: -1e4, py: -1e4 };
-  const onMove = e => { M.x = e.clientX * dpr; M.y = e.clientY * dpr; };
-  addEventListener('pointermove', onMove);
+  const centreView = () => ({ cx: W / 2, cy: H / 2, s: Math.min(W, H) * .86 / (HALF * 2) });   // (the same fit main.js planFit uses)
+  const cornerView = () => { const c = corner?.(); return c ? { cx: c.x * dpr, cy: c.y * dpr, s: c.s * dpr } : centreView(); };
+  const mix = (a, b, k) => ({ cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k, s: a.s * Math.pow(b.s / a.s, k) });   // (scale in log space: an even zoom)
 
-  const view = { cx: 0, cy: 0, s: 1, rot: 0, k: 1 };   // k: how much of the plan is left (it folds away at the end)
-  const T = ([u, v]) => { const c = Math.cos(view.rot), s = Math.sin(view.rot); return [view.cx + (u * c - v * s) * view.s * view.k, view.cy + (u * s + v * c) * view.s * view.k]; };
-  function stroke(ctx, pts, t, k = 1) {
-    if (t <= 0 || pts.length < 2) return null;
-    const L = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); L.push(d); tot += d; }
-    let left = tot * clamp(t, 0, 1); ctx.beginPath(); const p = T(pts[0]); ctx.moveTo(p[0] * k, p[1] * k); let tip = p;
-    for (let i = 1; i < pts.length && left > 0; i++) { const f = Math.min(1, left / L[i - 1]), a = pts[i - 1], b = pts[i], q = T([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); ctx.lineTo(q[0] * k, q[1] * k); tip = q; left -= L[i - 1]; }
-    ctx.stroke(); return tip;
-  }
-
-  /* the butterfly: a guide on an orbit, shy of the cursor */
-  const fly = { off: [0, 0], vel: [0, 0], ph: 0 };
-  function drawFly(px, py, ang, s, alpha = 1) {
-    const flap = Math.abs(Math.sin(fly.ph)) * .8 + .2;
-    x.save(); x.translate(px, py); x.rotate(ang); x.globalAlpha = alpha; x.fillStyle = RED;
-    for (const side of [-1, 1]) { x.save(); x.scale(1, side * flap);
-      x.beginPath(); x.ellipse(-s * .15, s * .55, s * .48, s * .62, .5, 0, 6.29); x.fill();
-      x.globalAlpha = alpha * .75; x.beginPath(); x.ellipse(-s * .62, s * .38, s * .3, s * .4, -.4, 0, 6.29); x.fill(); x.restore(); }
-    x.fillStyle = '#5a0d07'; x.beginPath(); x.ellipse(-s * .2, 0, s * .55, s * .07, 0, 0, 6.29); x.fill();
-    x.restore();
-  }
-
-  let raf = 0, last = 0, shown = 0, gone = false, doneAt = 0, destroyed = false;
-  const t0 = performance.now(), pens = new Map();
+  let lastT = 0, raf = 0, shown = settled ? 1 : 0, gone = false, doneAt = 0, destroyed = false, parked = false, picA = settled ? 1 : 0;
+  let bgA = 1, imgA = 1, fly = null, dis = null, where = 'centre';   // where: centre | corner
+  const t0 = performance.now();
   function frame(now) {
-    const dt = last ? Math.min(.05, (now - last) / 1000) : 0; last = now;
+    raf = 0; if (destroyed) return;
+    const dt = lastT ? Math.min(.25, (now - lastT) / 1000) : .016; lastT = now;   // (real seconds: the fade and the lights keep their pace even when loading starves the frames)
+    const L = layers();
     const target = clamp(progress ? progress() : 0, 0, 1), isReady = ready && ready(), time = (now - t0) / 1000;
-    const creep = Math.min(.96, Math.max(target, Math.min(.1 + time * .006, target + .07)));
-    shown += (creep - shown) * (1 - Math.exp(-dt * 2.2)); if (isReady) shown = Math.min(1, shown + dt * .45);
-    const fit = Math.min(W, H) * .86 / ((extent + 40) * 2);
-    view.cx = W / 2 + Math.sin(time * .11) * 8 * U; view.cy = H / 2 + Math.cos(time * .09) * 6 * U;
-    view.s = fit * (1.02 + Math.sin(time * .13) * .015); view.rot = reduced ? 0 : Math.sin(time * .05) * .05;
+    const creep = Math.min(.96, Math.max(target, Math.min(.06 + time * .006, target + .05)));
+    if (!settled) { shown += (creep - shown) * (1 - Math.exp(-dt * 3.5)); if (isReady) shown = Math.min(1, shown + dt * 1.2); }   /* (2026-12-10: ready, the last rooms light twice as fast) */
+    if (L) picA = Math.min(1, picA + (settled ? 1 : dt * 1.8));   // (the picture fades up once it has arrived)
 
-    // the end: the plan folds into the centre while the butterfly's circle unrolls into the name's line
-    let u = 0; if (doneAt) u = clamp((now - doneAt) / 1500, 0, 1);
-    const fold = easeIO(clamp(u * 1.6, 0, 1)), unroll = 0;   // (2026-11-30, his call) no red line under the name: the circle just fades with the plan
-    view.k = 1 - fold; const planA = 1 - fold;
-    const line = (lineAt && lineAt()) || { y: innerHeight * .55, w: innerWidth * .62 }, ly = line.y * dpr, lw2 = line.w * dpr;
+    // where the picture is: centred, flying, or in the corner
+    let v = where === 'corner' ? cornerView() : centreView(), fold = 0;
+    if (fly) { const k = clamp((now - fly.t0) / fly.ms, 0, 1), e = easeIO(k);
+      v = fly.to === 'corner' ? mix(centreView(), cornerView(), e) : mix(cornerView(), centreView(), e);
+      bgA = fly.to === 'corner' ? 1 - sm(k) : fly.bg ? sm(clamp(k / .6, 0, 1)) : bgA;
+      if (k >= 1) { where = fly.to; const f = fly; fly = null; f.res?.(); } }
+    if (doneAt && !corner) fold = easeIO(clamp((now - doneAt) / 1400 * 1.3, 0, 1));   // (no corner: folds into the centre, as before)
+    if (dis) { const k = clamp((now - dis.t0) / dis.ms, 0, 1);
+      bgA = Math.min(bgA, 1 - sm(clamp(k / .55, 0, 1))); imgA = 1 - sm(clamp((k - .3) / .7, 0, 1));
+      if (k >= 1) { destroy(); dis.res(); return; } }
 
-    ix.globalCompositeOperation = 'destination-out'; ix.fillStyle = `rgba(0,0,0,${reduced ? .2 : .022})`; ix.fillRect(0, 0, ink.width, ink.height);
-    ix.globalCompositeOperation = 'source-over';
-    if (M.px > -1e3 && Math.hypot(M.x - M.px, M.y - M.py) > .5 && !reduced) {   // the cursor smudges the wet ink, a soft round fingertip
-      const r = 50 * U / 2, sx = M.px / 2, sy = M.py / 2, ddx = (M.x - M.px) / 2, ddy = (M.y - M.py) / 2;
-      for (let i = 1; i <= 3; i++) { const ox = sx + ddx * i * .45, oy = sy + ddy * i * .45;
-        for (const [rr, al] of [[r, .18], [r * .7, .22], [r * .4, .25]]) { ix.save(); ix.beginPath(); ix.arc(ox, oy, rr, 0, 6.29); ix.clip(); ix.globalAlpha = al; ix.drawImage(ink, sx - r, sy - r, r * 2, r * 2, ox - r, oy - r, r * 2, r * 2); ix.restore(); } }
-      ix.globalAlpha = 1;
-    }
-    M.px = M.x; M.py = M.y;
-
-    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
-    x.globalAlpha = planA; x.drawImage(ink, 0, 0, W, H); x.globalAlpha = 1;
-
-    const lw = Math.max(1.6, 2.1 * U), seg = (a, b) => clamp((shown - a) / (b - a), 0, 1);
-    x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = INK; x.lineWidth = lw;
-    ix.lineCap = 'round'; ix.lineJoin = 'round'; ix.strokeStyle = 'rgba(20,17,16,.12)'; ix.lineWidth = lw * 2.6;
-    const dual = (pts, t) => {
-      const tip = stroke(x, pts, t);
-      if (t > 0 && t < 1 && tip && !doneAt) { const prev = pens.get(pts), jump = prev ? Math.hypot(tip[0] - prev[0], tip[1] - prev[1]) : 0;
-        if (!prev || jump > 1.5 * dpr) { if (prev && jump < 14 * dpr) { ix.beginPath(); ix.moveTo(prev[0] / 2, prev[1] / 2); ix.lineTo(tip[0] / 2, tip[1] / 2); ix.stroke(); } pens.set(pts, tip); }
-        x.fillStyle = INK; x.beginPath(); x.arc(tip[0], tip[1], lw * 1.1, 0, 6.29); x.fill(); }   // the pen's nib
-      return tip;
-    };
-
-    if (planA > .01) {
-      x.globalAlpha = planA;
-      const h0 = seg(heart.from, heart.to);
-      dual(ring, ease(clamp(h0 * 1.6, 0, 1))); x.globalAlpha = planA * .45; dual(ring2, ease(clamp(h0 * 1.6 - .2, 0, 1))); x.globalAlpha = planA;
-      const beat = 1 + Math.max(0, Math.sin(time * 6.2)) ** 6 * .08 + Math.max(0, Math.sin(time * 6.2 - .9)) ** 6 * .05;
-      x.lineWidth = lw * 1.15; stroke(x, heartPath(beat), ease(clamp(h0 * 1.4 - .3, 0, 1))); x.lineWidth = lw;
-      for (const h of plan) {
-        const s = seg(h.from, h.to); if (s <= 0) continue;
-        x.lineWidth = lw; h.walls.forEach(p => dual(p, ease(clamp(s * 1.8, 0, 1))));
-        x.lineWidth = lw * .8; x.globalAlpha = planA * .85; h.inside.forEach((p, j) => dual(p, ease(clamp((s - .45 - j * .025) * 2.4, 0, 1)))); x.globalAlpha = planA;
-        if (s >= 1 && !h.doneT) { h.doneT = now; sound?.click?.(); }
-        if (h.doneT && now - h.doneT < 900) {   // a finished hall breathes out once: a thin echo of its walls
-          const k = (now - h.doneT) / 900, sc = 1 + ease(k) * .07, mid = (extent - 100) / 2 + 100, c = [Math.cos(h.r.a) * mid, Math.sin(h.r.a) * mid];
-          x.globalAlpha = (1 - k) * .5 * planA; x.lineWidth = lw * .8;
-          h.walls.forEach(p => stroke(x, p.map(([a, b]) => [c[0] + (a - c[0]) * sc, c[1] + (b - c[1]) * sc]), 1));
-          x.globalAlpha = planA;
-        }
-      }
-      x.globalAlpha = 1;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
+    x.globalAlpha = (dark && bgIn ? clamp((now - t0) / bgIn, 0, 1) ** 1.4 : 1) * bgA;
+    if (x.globalAlpha > .001) { x.fillStyle = PAPER; x.fillRect(0, 0, W, H); }
+    const a0 = picA * imgA * (1 - fold);
+    if (L && a0 > .001) {
+      const side = v.s * HALF * 2 * (1 - fold * .92), f = side / L.N, ox = v.cx - side / 2, oy = v.cy - side / 2;
+      let all = true;
+      for (const s of state) if (shown >= s.on && !s.litT) { s.litT = now; sound?.click?.(); }
+      const g = state.map(s => { const k = lightOf(s, now); if (k < .999) all = false; return k; });
+      x.globalAlpha = a0;
+      if (all) x.drawImage(L.base, ox, oy, side, side);
+      else { x.drawImage(L.night, ox, oy, side, side);
+        state.forEach((s, i) => { if (g[i] <= .001) return; const p = L.lit[i]; x.globalAlpha = a0 * g[i]; x.drawImage(p.c, ox + p.bx * f, oy + p.by * f, p.c.width * f, p.c.height * f); }); }
+      // a warm bloom as each light comes on
+      x.globalCompositeOperation = dark ? 'lighter' : 'source-over';
+      state.forEach(s => { const b = bloomOf(s, now) * a0; if (b <= .01) return;
+        const c = [v.cx + s.r.c[0] * v.s, v.cy + s.r.c[1] * v.s], rad = s.r.rad * v.s * 1.3;
+        const gr = x.createRadialGradient(c[0], c[1], 0, c[0], c[1], rad); gr.addColorStop(0, `rgba(255,196,120,${.32 * b})`); gr.addColorStop(1, 'rgba(255,196,120,0)');
+        x.globalAlpha = 1; x.fillStyle = gr; x.fillRect(c[0] - rad, c[1] - rad, rad * 2, rad * 2); });
+      x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
     }
 
-    /* the butterfly's orbit: one full loop = ready; at the end it unrolls into a straight line */
-    const R = (extent + 30) * view.s, a0 = -Math.PI / 2, sweep = Math.PI * 2 * shown;
-    const P = th => {   // a point of the trail: on the circle, or (unrolling) on the name's line
-      const wob = Math.sin(th * 9 + 1.3) * .9 * dpr + Math.sin(th * 23) * .4 * dpr;   // a hand's tremor
-      const cxp = W / 2 + Math.cos(a0 + th) * (R + wob), cyp = H / 2 + Math.sin(a0 + th) * (R + wob);
-      const lx = W / 2 - lw2 / 2 + lw2 * (th / (Math.PI * 2));
-      return [cxp + (lx - cxp) * unroll, cyp + (ly - cyp) * unroll];
-    };
-    x.strokeStyle = RED; x.lineWidth = lw * 1.1; x.globalAlpha = planA; x.beginPath();
-    const n = 240; for (let i = 0; i <= n; i++) { const p = P(sweep * i / n); i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); } x.stroke(); x.globalAlpha = 1;
-    // the butterfly at the tip of its trail; the cursor makes it flutter aside and a spring brings it back
-    const tp = P(sweep), tq = P(sweep + .02), tan = Math.atan2(tq[1] - tp[1], tq[0] - tp[0]);
-    const fx = tp[0] + fly.off[0], fy = tp[1] + fly.off[1], dmx = fx - M.x, dmy = fy - M.y, dm = Math.hypot(dmx, dmy);
-    if (dm < 90 * dpr && dm > 1 && !doneAt) { fly.vel[0] += dmx / dm * 900 * dpr * dt; fly.vel[1] += dmy / dm * 900 * dpr * dt; }
-    fly.vel[0] += -fly.off[0] * 18 * dt; fly.vel[1] += -fly.off[1] * 18 * dt; const damp = Math.pow(.02, dt); fly.vel[0] *= damp; fly.vel[1] *= damp;
-    fly.off[0] += fly.vel[0] * dt; fly.off[1] += fly.vel[1] * dt; fly.ph += dt * (dm < 90 * dpr ? 30 : 16);
-    const flyA = doneAt ? 1 - clamp((u - .6) / .4, 0, 1) : 1;
-    if (flyA > 0) drawFly(fx + (doneAt ? u * u * 220 * dpr : 0), fy - (doneAt ? u * u * 160 * dpr : 0), tan, 17 * dpr, flyA);   // it flies off once its work is done
-
-    if (isReady && shown > .995 && !doneAt) { doneAt = now; sound?.whoosh?.(1); }
-    if (doneAt && u >= 1 && !gone) { gone = true; setTimeout(destroy, 60); }   // the name morph takes over on the same line
-    if (!destroyed) raf = requestAnimationFrame(frame);
+    // all in: the corner (or the fold)
+    if (!doneAt && isReady && shown > .995 && state.every(s => s.litT && now - s.litT > 900) && !settled && !dark) {
+      doneAt = now; sound?.whoosh?.(1);
+      if (corner) { gone = true; fly = { t0: now, ms: 1500, to: 'corner', res: () => { cv.style.zIndex = 22; cv.style.pointerEvents = 'none'; document.body.classList.remove('ink-loading'); } }; }
+    }
+    if (dark && !doneAt && shown > .995 && state.every(s => s.litT && now - s.litT > 900)) doneAt = now;
+    if (doneAt && !corner && fold >= 1 && !gone) { gone = true;
+      if (dark) { destroyed = true; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = PAPER; x.fillRect(0, 0, W, H); onFolded?.(); return; }
+      setTimeout(destroy, 60); return; }
+    // nothing moving (parked in the corner, or settled and lit): stop drawing until something changes
+    const still = !fly && !dis && L && picA >= 1 && (where === 'corner' || settled) && state.every(s => s.litT && now - s.litT > 2600);
+    if (still) { parked = true; return; }
+    raf = requestAnimationFrame(frame);
   }
-  function destroy() { if (destroyed) return; destroyed = true; cancelAnimationFrame(raf); document.body.classList.remove('ink-loading'); removeEventListener('resize', resize); removeEventListener('pointermove', onMove); cv.remove(); }
-  raf = requestAnimationFrame(frame);
-  return { get active() { return !gone; }, destroy, skip() { if (!gone) { gone = true; destroy(); } } };
+  const wake = () => { parked = false; if (!raf && !destroyed) raf = requestAnimationFrame(frame); };
+  function destroy() { if (destroyed) return; destroyed = true; cancelAnimationFrame(raf); document.body.classList.remove('ink-loading'); removeEventListener('resize', resize); cv.remove(); }
+  resize(); imgReady.then(wake); raf = requestAnimationFrame(frame);
+  return { get active() { return !gone; }, get destroyed() { return destroyed; }, destroy, canvas: cv,
+    get parked() { return where === 'corner' && !fly; },
+    // Enter: from the corner back to the middle, with the paper coming up under it (over the eye); resolves when it is there
+    enter(ms = 1500) { return new Promise(res => { if (destroyed) return res(); cv.style.zIndex = 22; fly = { t0: performance.now(), ms, to: 'centre', bg: true, res }; wake(); }); },
+    reveal() {},   // (the ink plan's; the picture is always there)
+    dissolve(ms = 2200) { return new Promise(res => { if (destroyed) return res(); dis = { t0: performance.now(), ms, res }; wake(); }); },
+    skip() { if (!gone) { gone = true; destroy(); } },
+    fade(ms = 1200) { if (!cv.isConnected) return; destroyed = true; cancelAnimationFrame(raf); cv.style.transition = `opacity ${ms}ms ease`; cv.style.opacity = 0; gone = true;
+      setTimeout(() => { removeEventListener('resize', resize); cv.remove(); }, ms + 50); },
+  };
 }
