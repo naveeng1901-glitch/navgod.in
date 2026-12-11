@@ -213,7 +213,7 @@ const ui = {
       },
     };
   },
-  atHeart(on) { body.classList.toggle('at-heart', !!on); if (on) museum.loomFocus = true; else if (museum.state !== 'travel') museum.loomFocus = false; },
+  atHeart(on) { body.classList.toggle('at-heart', !!on); if (!on && museum.state !== 'travel') museum._focusMute = false; if (on) museum.loomFocus = true; else if (museum.state !== 'travel') museum.loomFocus = false; },
   // the dark (and on strong GPUs, blurred) surround that leaves only the CenterPiece ring clear: follows the ring on screen
   loomFocus([x, y, r], k) { let el = ui._lfEl; if (!el) { el = ui._lfEl = document.createElement('div'); el.id = 'loom-focus'; if (museum.gpu?.tier === 'high' && !DEVICE.mobile) el.classList.add('blur'); document.body.append(el); }
     el.style.opacity = k.toFixed(3); el.style.display = k > 0 ? 'block' : 'none';
@@ -280,6 +280,7 @@ const ui = {
   },
   grab(on) { body.classList.toggle('grabbing', on); },
   records(on) {   // Hall 05: at the turntable, choose which record plays
+    if (!document.getElementById('warm-wash')) { const w = document.createElement('div'); w.id = 'warm-wash'; w.setAttribute('aria-hidden', 'true'); document.body.append(w); }   // (2026-12-11, his ask) the listening corner in warm lamp-light
     const el = $('#ex-records'); if (!el) return; el.hidden = !on; body.classList.toggle('records', !!on);
     if (on) ui.once('records', 'Pick a record to hear it. Each one has its own song.');
     if (on) { const rp = museum.recordPlayer, row = el.querySelector('.rec-row');
@@ -348,7 +349,7 @@ const ui = {
       preload: () => DEVICE.mobile ? Promise.resolve() : make(), sleep,   // (phones and tablets never load it inside the museum: two 3D worlds at once closed the page)
       async show({ ripple = false, before } = {}) {
         if (DEVICE.mobile) {   // (2026-11-30) on phones and tablets CenterPiece opens as its own page: the museum's memory is freed first; its back button returns to the Rotunda
-          try { sessionStorage.removeItem('ng-at'); } catch (e) {}
+          try { sessionStorage.removeItem('ng-at'); sessionStorage.setItem('ng-cp', '1'); } catch (e) {}
           $('#veil')?.classList.add('on'); await new Promise(r => setTimeout(r, 450)); location.href = 'centerpiece/index.html'; return new Promise(() => {}); }
         await Promise.race([make(), new Promise(r => setTimeout(r, 9000))]); if (cpWorm.pending) cpWorm.hide(true); cursor.hide(true); sleep(false);
         before && before();
@@ -619,8 +620,8 @@ function paintRecords() { const k = museum.recordPlayer?.k ?? 0; document.queryS
     const dt = Math.min(.1, (now - last) / 1000); last = now;
     const rp = museum.recordPlayer, here = rp ? museum.roomPresence(SONG_HALL) : 0;
     if (rp) rp.records.forEach((r, i) => {
-      const want = i === rp.k && r.song ? REC_VOL * here : 0;
-      let d = decks[i]; if (!d) { if (want <= 0) return; const a = new Audio(r.song); a.preload = 'auto'; a.loop = true; setVol(a, 0); d = decks[i] = { a, v: 0 }; }
+      const want = i === (rp.playing ?? rp.k) && r.song ? REC_VOL * here : 0;   // (2026-12-11, his ask) the song changes when the needle drops, not on the click
+      let d = decks[i]; if (!d) { if (want <= 0 && i !== rp.next) return; const a = new Audio(r.song); a.preload = 'auto'; a.loop = true; setVol(a, 0); d = decks[i] = { a, v: 0 }; }
       if (want > 0 && d.a.paused) d.a.play().catch(() => {});
       const rate = want > d.v ? .9 : 1.4;   // (per second: about a second up, a little quicker down: a swap is a crossfade)
       d.v = want > d.v ? Math.min(want, d.v + rate * dt) : Math.max(want, d.v - rate * dt);

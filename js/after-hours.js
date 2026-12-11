@@ -12,6 +12,7 @@ import { DEVICE, setVol, getVol } from './device.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const WALNUT = '#3b2416', BRASS = '#c8963e';
+const HEARTH = { W: 4.0, H: .46, D: .5, Z: 0 };   // (as long as the TV)   // (2026-12-11) the fireplace under the TV (Z set from the room: its centre, just off the TV wall)
 
 /* a vertical tone for the slats: warm light leaking at the top and the foot, deep brown between */
 function slatTone() {
@@ -116,6 +117,7 @@ export function buildAfterHours(w, { R0, L }) {
     for (const [x, z, len, ry] of [[0, Z1 - .5, 15, 0], [0, Z0 + .5, 15, 0], [7.5, Z0 + LL / 2, LL - 1, Math.PI / 2], [-7.5, Z0 + LL / 2, LL - 1, Math.PI / 2]]) {
       const m = add(new THREE.PlaneGeometry(len, 1.2), cove, x, H - .03, z); m.rotation.set(Math.PI / 2, 0, ry); m.renderOrder = 3; } }
 
+  HEARTH.Z = Z1 - .32;
   // ---- the TV: his music video, a thin black bezel, its colour washing the wall behind it
   const tv = { video: null, tex: null, glow: null, floor: null, col: new THREE.Color('#ff7a3a') };
   { const SW = 4.0, SH = SW * 9 / 16, Y = 2.55, Z = Z1 - .14;
@@ -173,9 +175,14 @@ export function buildAfterHours(w, { R0, L }) {
       add(new THREE.BoxGeometry(.3, .028, .05), piping, 0, hy + HH + .016, .02, 0, g);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(corner, brass, sx * (W / 2 - .02), hy + HH - .02, .02 + sz * ((D - .04) / 2 - .02), 0, g); };
     tower(-2.85); tower(2.85);
-    const sg = new THREE.Group(); sg.position.set(0, 0, Z1 - .62); root.add(sg);
-    add(new RoundedBoxGeometry(.78, .62, .62, 4, .04), front, 0, .33, 0, 0, sg);
-    driver(sg, .33, .21, -.315); add(new RoundedBoxGeometry(.8, .02, .64, 2, .008), brass, 0, .02, 0, 0, sg); }
+    // (2026-12-11, his pick) the centre speaker is a slim soundbar under the screen, in the stacks' tolex and gold grille, brass ends and a red light
+    { const BW = 3.7, BH = .12, BD = .13, by = 2.55 - 4.0 * 9 / 32 - .3, bz = Z1 - .2;   // (his ask: a little below the screen, not stuck to it)
+      add(new RoundedBoxGeometry(BW, BH, BD, 3, .02), tolex, 0, by, bz);
+      const gt = grilleT.clone(); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(14, .5); gt.needsUpdate = true;
+      add(new THREE.PlaneGeometry(BW - .16, BH - .03), new THREE.MeshStandardMaterial({ map: gt, roughness: .8, envMap: env, envMapIntensity: .35 }), 0, by, bz - BD / 2 - .002, Math.PI);
+      for (const sx of [-1, 1]) add(new RoundedBoxGeometry(.05, BH + .01, BD + .01, 2, .01), brass, sx * (BW / 2 - .02), by, bz);
+      add(new THREE.BoxGeometry(BW - .1, .006, .006), piping, 0, by + BH / 2 - .008, bz - BD / 2 - .003);
+      const jw = add(new THREE.SphereGeometry(.009, 12, 8), jewel, BW / 2 - .13, by - BH / 2 + .022, bz - BD / 2 - .004); jw.scale.z = .5; }}
 
   // ---- the rug under the seating, and an arc floor lamp leaning over the left lounge chair
   { const rug = add(new THREE.PlaneGeometry(4.6, 3.4), new THREE.MeshBasicMaterial({ map: rugTex(), color: new THREE.Color(.42, .36, .34) }), 0, .012, 26.7); rug.rotation.x = -Math.PI / 2;
@@ -336,13 +343,7 @@ function afterHoursExtras(w, A, { Z0, Z1, H, add, env, brass, soft, strip }) {
   const root = A.root, T = w.shared.uTime;
   // ---- candles: two clusters on the floor either side of the subwoofer, pillar candles in glass hurricanes, flames that flicker
   const flames = [];
-  { const wax = new THREE.MeshStandardMaterial({ color: '#efe6d6', roughness: .7, envMap: env, envMapIntensity: .3 }), glass = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .05, transparent: true, opacity: .14, envMap: env, envMapIntensity: 1, depthWrite: false, side: THREE.DoubleSide });
-    const flameM = new THREE.MeshBasicMaterial({ map: soft, color: '#ffb44a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    for (const [cx, sgn] of [[1.35, 1], [-1.35, -1]]) for (const [dx, dz, h, r] of [[0, 0, .42, .07], [.2 * sgn, .12, .28, .06], [.08 * sgn, .26, .18, .055], [-.16 * sgn, .16, .32, .065]]) {
-      const x = cx + dx, z = Z1 - .55 + dz; add(new THREE.CylinderGeometry(r, r, h, 28), wax, x, h / 2, z);
-      const hg = add(new THREE.CylinderGeometry(r + .04, r + .05, h + .14, 32, 1, true), glass, x, (h + .14) / 2, z); hg.renderOrder = 5;
-      const f = add(new THREE.PlaneGeometry(.05, .1), flameM, x, h + .055, z); f.renderOrder = 6; flames.push({ m: f, ph: Math.random() * 9 });
-      const g = add(new THREE.PlaneGeometry(.5, .5), glowMat(soft, '#ff9c40', .12), x, .015, z); g.rotation.x = -Math.PI / 2; g.renderOrder = 2; } }
+  // (2026-12-11, his ask: the candles are gone; the fireplace has the floor now)
   // ---- the painting: a big abstract canvas on the left wall, a slim brass frame, a picture light above it
   { const tex = cv(800, 1000, (x, w_, h) => { x.fillStyle = '#e7dccb'; x.fillRect(0, 0, w_, h);
       const blob = (cx, cy, rx, ry, col, rot) => { x.save(); x.translate(cx, cy); x.rotate(rot); x.beginPath(); for (let a = 0; a <= 6.3; a += .2) { const r = 1 + Math.sin(a * 3 + rot) * .12; a ? x.lineTo(Math.cos(a) * rx * r, Math.sin(a) * ry * r) : x.moveTo(rx * r, 0); } x.fillStyle = col; x.fill(); x.restore(); };
@@ -385,15 +386,67 @@ function afterHoursExtras(w, A, { Z0, Z1, H, add, env, brass, soft, strip }) {
     const boom = add(new THREE.CylinderGeometry(.009, .009, .62, 10), brass, -.18, 1.36, -.06, 0, s); boom.rotation.set(0, .3, Math.PI / 2.6);
     const mic = add(new THREE.CapsuleGeometry(.024, .09, 6, 16), new THREE.MeshStandardMaterial({ color: '#2a2a2a', roughness: .35, metalness: .6, envMap: env }), -.44, 1.47, -.14, 0, s); mic.rotation.set(0, .3, Math.PI / 2.6 + .4);
     const grille = add(new THREE.SphereGeometry(.03, 16, 12), new THREE.MeshStandardMaterial({ color: '#9a9a9a', roughness: .3, metalness: .9, envMap: env }), -.5, 1.5, -.16, 0, s); }
+  // ---- (2026-12-11, his pick) a linear fireplace under the TV: a low hearth of black marble, a long window of fire in a brass trim,
+  //      its glow on the floor and the wall; the flames swell a little with the bass. Drawn flames (one shader), no lights.
+  const fire = {};
+  { const { W, H: FHh, D, Z } = HEARTH, fz = Z - D / 2;
+    const stone = new THREE.MeshStandardMaterial({ color: '#141111', roughness: .5, envMap: env, envMapIntensity: .25 });
+    add(new RoundedBoxGeometry(W, FHh, D, 3, .02), stone, 0, FHh / 2, Z);
+    add(new THREE.BoxGeometry(W + .01, .014, .014), brass, 0, FHh - .007, Z - D / 2 - .002);   // a fine brass line along the top edge
+    const FW = HEARTH.W - .38, FH = .3, fy = .22;
+    fire.u = { uTime: T, uBoost: { value: 0 } };
+    const fm = new THREE.ShaderMaterial({ uniforms: fire.u, toneMapped: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `varying vec2 vUv; uniform float uTime, uBoost;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 4; i++){ v += a * n(p); p *= 2.03; a *= .5; } return v; }
+        void main(){
+          vec2 uv = vUv; float t = uTime;
+          vec2 p = vec2(uv.x * 12., uv.y);                                                    // (the window is about 12 times wider than tall)
+          float tongue = .5 + .5 * sin(p.x * 5.3 + sin(p.x * 1.7 + t * .9) * 2. + t * .4);     // where the tall tongues stand
+          float n1 = fbm(vec2(p.x * 2.6, uv.y * 3.2 - t * 2.4)), n2 = fbm(vec2(p.x * 6., uv.y * 6. - t * 3.6));
+          float top = .34 + .4 * tongue * tongue + .42 * uBoost;   // (on the bass the flames leap)                                    // each tongue's height
+          float f = clamp(1. - uv.y / top + (n1 - .5) * .95 + (n2 - .5) * .35, 0., 1.);
+          f = pow(f, 1.6) * smoothstep(.0, .05, uv.x) * smoothstep(1., .95, uv.x);
+          vec3 col = vec3(.03, .008, .004);
+          col = mix(col, vec3(.55, .07, .01), smoothstep(.02, .25, f));
+          col = mix(col, vec3(1., .38, .05), smoothstep(.25, .6, f));
+          col = mix(col, vec3(1., .78, .32), smoothstep(.65, .95, f));
+          float bed = smoothstep(.2, .0, uv.y) * (.5 + .5 * n(vec2(p.x * 9., t * 1.5)));          // embers glowing under the logs
+          col += vec3(.9, .22, .03) * bed * .35;
+          float logs = 0.; for (int k = 0; k < 4; k++) { float c = .14 + .24 * float(k), w = .095;
+            logs = max(logs, smoothstep(1., .8, length(vec2((uv.x - c) / w, (uv.y - .12 - .025 * mod(float(k), 2.)) / .07)))); }
+          col = mix(col, vec3(.05, .02, .012) + vec3(.7, .15, .02) * bed * .5 * (.5 + .5 * n(vec2(p.x * 20., uv.y * 30.))), logs * (1. - smoothstep(.55, .9, f)));
+          col *= 1. + .45 * uBoost;
+          gl_FragColor = vec4(col, 1.);
+        }` });
+    add(new THREE.PlaneGeometry(FW, FH), fm, 0, fy, fz - .004, Math.PI);
+    for (const [w_, h_, x, y] of [[FW + .05, .022, 0, fy + FH / 2 + .011], [FW + .05, .022, 0, fy - FH / 2 - .011], [.022, FH, -FW / 2 - .011, fy], [.022, FH, FW / 2 + .011, fy]]) add(new THREE.BoxGeometry(w_, h_, .012), brass, x, y, fz - .006);
+    fire.floor = add(new THREE.PlaneGeometry(3.4, 2.4), glowMat(soft, '#ff7a2a', .2), 0, .016, fz - 1.0); fire.floor.scale.x = 1.7; fire.floor.rotation.x = -Math.PI / 2; fire.floor.renderOrder = 2;
+    fire.wall = add(new THREE.PlaneGeometry(5.4, 1.6), glowMat(soft, '#ff8a3a', .07), 0, FHh + .5, Z1 - .09, Math.PI); fire.wall.renderOrder = 2; }
   // ---- the beat: the song's bass, read from the screen's audio (falls back to a steady 140 bpm if the browser won't share it)
   const beat = { an: null, data: null, v: 0, tried: false };
   const tick = (t, dt) => {
     for (const f of flames) { const k = .85 + .15 * Math.sin(t * 13 + f.ph) * Math.sin(t * 7.3 + f.ph * 2); f.m.scale.set(1, k, 1); f.m.lookAt(w.camera.position.x, f.m.position.y, w.camera.position.z); }
     const v = A.tv.video, on = !v.paused;
-    if (on && !beat.tried) { beat.tried = true; try { const AC = window.__ngAC || (window.__ngAC = new (window.AudioContext || window.webkitAudioContext)()); const src = AC.createMediaElementSource(v), an = AC.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(AC.destination); beat.an = an; beat.data = new Uint8Array(an.frequencyBinCount); AC.resume?.(); } catch (e) { beat.an = null; } }
-    let e = 0; if (on && beat.an) { beat.an.getByteFrequencyData(beat.data); for (let i = 1; i < 8; i++) e += beat.data[i]; e = e / (7 * 255); } else if (on) e = Math.pow(.5 + .5 * Math.sin(t * Math.PI * 2 * 140 / 60), 6);
+    if (on && !beat.tried) { beat.tried = true; try { const AC = window.__ngAC || (window.__ngAC = new (window.AudioContext || window.webkitAudioContext)()); const src = AC.createMediaElementSource(v), an = AC.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .3; an.minDecibels = -85; an.maxDecibels = -5;   // (headroom: at the default range the bass sat at the top and hid the kicks) src.connect(an); an.connect(AC.destination); beat.an = an; beat.data = new Uint8Array(an.frequencyBinCount); AC.resume?.();
+      const wake = () => { if (AC.state !== 'running') AC.resume?.(); }; addEventListener('pointerdown', wake); addEventListener('keydown', wake); } catch (e) { beat.an = null; } }
+    // (2026-12-11, his ask: the fire in time with the song) the kick drum is found as a jump in the low bass (40–190 Hz) above its own recent average,
+    // so every hit lifts the flames at once and they fall back before the next; the song's overall loudness sets how high they burn between hits
+    let e = 0, bass = 0, live = false;
+    if (on && beat.an) { beat.an.getByteFrequencyData(beat.data); const d = beat.data; for (let i = 1; i < 29; i++) e += d[i]; e /= 28 * 255; for (let i = 1; i < 5; i++) bass += d[i]; bass /= 4 * 255; live = e > .02; }
+    if (on && !live) { const ph = (t * 140 / 60) % 1; bass = Math.exp(-ph * 7) * .9; e = .45 + .3 * bass; }   // (no sound to read, e.g. still muted: a steady 140 bpm)
     beat.v += (e - beat.v) * (1 - Math.exp(-dt * (e > beat.v ? 25 : 6)));
+    beat.avg = (beat.avg ?? bass) + (bass - (beat.avg ?? bass)) * (1 - Math.exp(-dt * 1.8));
+    beat.loud = (beat.loud ?? e) + (e - (beat.loud ?? e)) * (1 - Math.exp(-dt * 1.2));
+    const hit = Math.min(1, Math.max(0, (bass - beat.avg * 1.06) / (.02 + beat.avg * .12)));
+    beat.kick = Math.max(hit, (beat.kick || 0) - dt * 3.2);
     const p = Math.min(1, Math.max(0, (beat.v - .35) * 2.2)); bar_.material.opacity = .25 + .75 * p; bar_.userData.wash.material.opacity = .06 + .3 * p;
+    { const want = on ? Math.min(1, .15 + .55 * Math.min(1, beat.loud * 1.6) * .6 + .8 * beat.kick) : 0;
+      fire.u.uBoost.value += (want - fire.u.uBoost.value) * (1 - Math.exp(-dt * (want > fire.u.uBoost.value ? 30 : 7)));
+      const fl = .8 + .1 * Math.sin(t * 9.1) * Math.sin(t * 5.7 + 1.3) + .75 * fire.u.uBoost.value;
+      fire.floor.material.opacity = .18 * fl; fire.wall.material.opacity = .065 * fl; }   // the fire's light jumps with each kick
     for (let i = 0; i < haze.length; i++) { const m = haze[i]; m.material.map.offset.set(t * .006 * (i + 1), Math.sin(t * .05 + i) * .02); m.material.color.copy(A.tv.col); m.material.opacity += ((on ? .07 : 0) - m.material.opacity) * (1 - Math.exp(-dt * 2)); }
   };
   (w.tickers ||= []).push(tick);

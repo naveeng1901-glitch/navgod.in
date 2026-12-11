@@ -20,6 +20,26 @@ function detect() {
 
 export const DEVICE = { kind: detect() };
 DEVICE.mobile = DEVICE.kind !== 'desktop';
+
+/* (2026-12-11) phones and tablets crashed right after loading: the drawn textures (marble, signs, walls) held ~230 MB on the graphics card
+   and as much again in memory. Here every large picture is shrunk before it is uploaded (drawn canvases to 512 px a side on phones,
+   1024 x 512 on tablets; photos over 1024 px to 1024), and once the museum is ready the full-size canvases that were never redrawn are freed. */
+if (DEVICE.mobile) {
+  const phone = DEVICE.kind === 'phone', LIM_C = phone ? 512 * 512 : 1024 * 512, LIM_I = phone ? 1024 * 1024 : 2048 * 1024, big = new Set();
+  const area = im => (im.width || 0) * (im.height || 0);
+  const shrink = t => {
+    const src = t._full || t.image; if (!src || t.isCompressedTexture || t.isVideoTexture || t.isDataTexture) return;
+    const isC = typeof HTMLCanvasElement !== 'undefined' && src instanceof HTMLCanvasElement, isI = !isC && ((typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap) || (typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement && src.complete && src.naturalWidth));
+    const lim = isC ? LIM_C : LIM_I; if (!(isC || isI) || !area(src) || area(src) <= lim) return;
+    t._full = src; t._ups = (t._ups || 0) + 1;
+    const k = Math.sqrt(lim / area(src)), c = t._small || (t._small = document.createElement('canvas'));
+    c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    t.image = c; if (isC) big.add(t); else t._full = null;
+  };
+  const d = Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'needsUpdate');
+  if (d && d.set) Object.defineProperty(THREE.Texture.prototype, 'needsUpdate', { configurable: true, get: d.get, set(v) { if (v === true) { try { shrink(this); } catch (e) {} } d.set.call(this, v); } });
+  DEVICE.freeCanvases = () => { let n = 0; for (const t of big) if (t._ups === 1 && t._full) { t._full.width = t._full.height = 0; t._full = null; n++; } big.clear(); return n; };
+}
 document.documentElement.dataset.device = DEVICE.kind;   // CSS: html[data-device=phone] ...
 
 // the best file to fetch for an image: phones/tablets the lighter copy (m/), and every device a high-quality WebP when there is one

@@ -978,3 +978,9 @@ html[data-device=phone] #map{width:110px!important}
 #map .heart circle{opacity:0}
 /* (2026-12-10) coming down into the museum: no HUD until you land in the Rotunda */
 body.descending :is(#logo,#map,#where,#mood,#controls,#turn-left,#turn-right,#about-btn,#compass,#dock-contact,#work-sign,#arch-card,#guide,#cp-enter){opacity:0!important;pointer-events:none!important;transition:opacity .6s ease!important}
+
+/* (2026-12-11, his ask) Hall 05's listening corner: warm lamp-light over the view while seated at the turntable */
+#warm-wash{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity 1.8s ease;
+  background:radial-gradient(ellipse 75% 70% at 52% 58%,rgba(255,176,96,.20),rgba(255,140,60,.10) 55%,rgba(90,36,8,.30));mix-blend-mode:soft-light}
+body.records #warm-wash{opacity:1}
+html[data-tier=low] #warm-wash,html[data-device=phone] #warm-wash,html[data-device=tablet] #warm-wash{mix-blend-mode:normal;background:radial-gradient(ellipse 75% 70% at 52% 58%,rgba(255,170,90,.07),rgba(120,50,10,.14))}

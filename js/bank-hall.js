@@ -151,7 +151,7 @@ export function bankSteps(world, hall, HALL_H) {
         const bx = lx + sd * .05, bz = zc + .42; cyl(.058, .058, .004, K.blackM, bx, ly + .004, bz, 28); cyl(.05, .056, .014, brass, bx, ly + .012, bz, 28); cyl(.03, .04, .012, brass, bx, ly + .025, bz, 24); rod(new THREE.Vector3(bx, ly, bz), new THREE.Vector3(bx, ly + .2, bz), .006);
         rod(new THREE.Vector3(bx, ly + .2, bz), new THREE.Vector3(lx - sd * .01, ly + .2, zc + .27), .005); }
       [[0, -.32], [1, 0], [2, .32]].forEach(([k, a], i) => note(k, lx + sd * .02 + Math.sin(a) * .06, ly + .006 + i * .002, zc + .75 + Math.cos(a) * .01 - i * .02, nr + a));
-      { const bz = zc + 1.25, bx = lx + sd * .04;   // the banker's lamp (2026-11-29: a real one)
+      for (const bz of [zc + 1.25, zc - 2.02, zc + 2.08]) { const bx = lx + sd * .04;   // the banker's lamps (2026-11-29: a real one; 2026-12-11, his pick: three along the counter)
         const base = rbox(.24, .028, .15, .012, '#d2ab62', brass, bx, ly + .014, bz); base.rotation.y = nr;
         cyl(.028, .034, .02, brass, bx, ly + .036, bz, 18);
         const stem = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(bx, ly + .04, bz), new THREE.Vector3(bx, ly + .2, bz), new THREE.Vector3(bx - sd * .015, ly + .3, bz), new THREE.Vector3(bx - sd * .05, ly + .335, bz)]), 20, .008, 10), brass); g.add(stem);
@@ -166,7 +166,8 @@ export function bankSteps(world, hall, HALL_H) {
         { const pb = new THREE.Mesh(new THREE.SphereGeometry(.009, 10, 8), brass); pb.position.set(shx + sd * .07, shy - .14, bz + .12); g.add(pb); }
         const glow = new THREE.Mesh(new THREE.PlaneGeometry(.12, SL - .04), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff1cf').multiplyScalar(1.6), toneMapped: false })); glow.rotation.x = Math.PI / 2; glow.position.set(shx, shy - .05, bz); g.add(glow);
         const pool = new THREE.Mesh(new THREE.PlaneGeometry(.9, .7), new THREE.MeshBasicMaterial({ map: world.softTex(), color: '#ffdca0', transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }));
-        pool.rotation.x = -Math.PI / 2; pool.position.set(shx, ly + .003, bz); pool.rotation.z = Math.PI / 2; g.add(pool); }
+        pool.rotation.x = -Math.PI / 2; pool.position.set(shx, ly + .003, bz); pool.rotation.z = Math.PI / 2; g.add(pool);
+        const wp = new THREE.Mesh(new THREE.PlaneGeometry(1.1, .9), pool.material); wp.rotation.y = face; wp.position.set(gx - sd * .06, ly + .42, bz); g.add(wp); }   // and on the grille behind it
       world.prop('mantel_clock_01', { env: 1 }).then(o => { if (!o) return; world.placeProp(g, o, cx + sd * .02, top + .06, zc + 1.5, -sd * Math.PI / 2); });   // (2026-11-29) a carved mantel clock against the grille
       // (2026-11-29) the teller's things: a brass bell, an ink stamp on its pad, an open ledger, a note-counting machine
       { const bz = zc + 1.7, bx = lx + sd * .02; cyl(.045, .05, .012, K.steelM, bx, ly + .006, bz, 24);
@@ -259,10 +260,10 @@ export function bankSteps(world, hall, HALL_H) {
           backT.needsUpdate = true; world.prepTick?.(); };
         let left = pics.length; (world.afterEntry ? world.afterEntry() : Promise.resolve()).then(() => pics.forEach((u, i) => { const im = new Image(); let tries = 0; im.onerror = () => { if (tries++ < 2) { im.src = u + '?r=' + tries; return; } im.onload(); };   // (2026-12-01: a failed picture is asked for again; if it never comes a blank stands in, so drawing never breaks)
           im.onload = () => { if (!im.naturalWidth) { const b = document.createElement('canvas'); b.width = b.height = 2; ims[i] = b; } else ims[i] = im; if (--left === 0) draw(); }; im.src = u; })); }
-      const roomU = { uBox: { value: boxes }, uBack: { value: backT }, uFloor: { value: vfloor }, uCam: { value: new THREE.Vector3() }, uW: { value: 3.4 }, uH: { value: 3.5 }, uD: { value: 3.6 }, uY0: { value: -VY } };
+      const roomU = { uBox: { value: boxes }, uBack: { value: backT }, uFloor: { value: vfloor }, uCam: { value: new THREE.Vector3() }, uW: { value: 3.4 }, uH: { value: 3.5 }, uD: { value: 3.6 }, uY0: { value: -VY }, uGlow: { value: .55 } };
       const roomM = new THREE.ShaderMaterial({ uniforms: roomU,
         vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `uniform sampler2D uBox, uBack, uFloor; uniform vec3 uCam; uniform float uW, uH, uD, uY0; varying vec3 vP;
+        fragmentShader: `uniform sampler2D uBox, uBack, uFloor; uniform vec3 uCam; uniform float uW, uH, uD, uY0, uGlow; varying vec3 vP;
           void main(){
             vec3 ro = uCam, rd = normalize(vP - uCam);
             float tx = (sign(rd.x) * uW * .5 - ro.x) / rd.x, ty = (rd.y > 0.0 ? uY0 + uH - ro.y : uY0 - ro.y) / rd.y, tz = (-uD - ro.z) / rd.z;
@@ -272,7 +273,7 @@ export function bankSteps(world, hall, HALL_H) {
             else if (rd.y < 0.0) col = texture2D(uFloor, p.xz / 3.6).rgb * .6;
             else { float gl = 1.0 - smoothstep(.15, 1.2, length(p.xz - vec2(0.0, -uD * .5))); col = vec3(1.0, .86, .62) * (.3 + 1.9 * gl); }
             float depth = clamp(-p.z / uD, 0.0, 1.0), up = smoothstep(uY0, uY0 + uH, p.y);
-            col *= mix(1.25, .5, depth) * (.62 + .55 * up) * vec3(1.06, .95, .8);
+            col *= mix(1.25, .5, depth) * (.62 + .55 * up) * vec3(1.06, .95, .8) * uGlow;
             gl_FragColor = vec4(col, 1.0);
           }` });
       const back = new THREE.Mesh(new THREE.CircleGeometry(RO, 64), roomM); back.rotation.y = Math.PI; back.position.set(0, VY, VZ - .05); g.add(back);   // (in front of the dado and its rail, which showed through the opening's foot)
@@ -298,18 +299,35 @@ export function bankSteps(world, hall, HALL_H) {
           c.fillStyle = lg; c.fillRect(-w * .018, w * .11, w * .036, w * .36); c.fillStyle = '#5a4214'; c.beginPath(); c.arc(0, w * .47, w * .025, 0, 6.29); c.fill(); c.restore(); }
         const hub = c.createRadialGradient(cx - w * .03, cy - w * .03, 4, cx, cy, w * .13); hub.addColorStop(0, '#fbe7b0'); hub.addColorStop(1, '#a37b38'); c.fillStyle = hub; c.beginPath(); c.arc(cx, cy, w * .12, 0, 6.29); c.fill();
       }, 1024 * S, 1024 * S);
-      const pivot = new THREE.Group(); pivot.position.set(-RO, VY, F); pivot.rotation.y = 1.72; g.add(pivot);   // (wide open: the strongroom shows behind)
+      const A0 = .38, A1 = 1.72;   // (2026-12-11, his pick) it rests ajar, a line of warm light round its edge; a click swings it wide
+      const pivot = new THREE.Group(); pivot.position.set(-RO, VY, F); pivot.rotation.y = A0; pivot.userData.dynamic = true; g.add(pivot);
       const dg = new THREE.CylinderGeometry(RO - .04, RO - .04, .36, 96); dg.rotateX(Math.PI / 2); dg.translate(RO, 0, .18); lit(dg, '#d8b066', .45);
       const edge = K.M(canvasTex((c, w, h) => { c.fillStyle = '#c9a052'; c.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 3) { c.fillStyle = `rgba(${R() < .5 ? '255,236,190' : '80,55,15'},.12)`; c.fillRect(0, y, w, 1); } }, 512, 64));
       add(dg, [edge, new THREE.MeshBasicMaterial({ map: steel }), new THREE.MeshBasicMaterial({ map: doorFace, color: new THREE.Color(.95, .93, .9) })], 0, 0, 0, pivot);
       const bolt2 = new THREE.CylinderGeometry(.045, .045, .18, 14);
       for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8, o = new THREE.Mesh(bolt2, brass); o.position.set(RO + Math.cos(a) * (RO + .02), Math.sin(a) * (RO + .02), .18); o.rotation.z = a - Math.PI / 2; pivot.add(o); }
-      { const wheel = new THREE.Group(); wheel.position.set(RO, 0, -.07); pivot.add(wheel);   // a plain three-arm wheel and a hub
+      const wheel = new THREE.Group(); wheel.position.set(RO, 0, -.07); pivot.add(wheel); {   // a plain three-arm wheel and a hub
         for (let i = 0; i < 3; i++) { const s = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .9, 10), brass); s.rotation.z = i * Math.PI / 3; wheel.add(s); }
         const hub = new THREE.Mesh(new THREE.CylinderGeometry(.1, .11, .08, 28), brass); hub.rotation.x = Math.PI / 2; wheel.add(hub); }
       for (const dy of [-.85, .85]) { const hb = new THREE.Mesh(new THREE.CylinderGeometry(.075, .075, .42, 18), brass); hb.position.set(-RO - .08, VY + dy, F - .05); g.add(hb);
         box(.36, .1, .06, '#d2ab62', brass, .12, dy, -.03, pivot); }
       shade('blob', 3.4, 1.6, .3, .4, F - .6);
+      // (2026-12-11, his pick: the vault comes alive) click: the wheel spins, the door swings wide and the strongroom brightens. Click again (or walk away) and it shuts.
+      { const hit = new THREE.Mesh(new THREE.CircleGeometry(RO + .3, 32), new THREE.MeshBasicMaterial({ visible: false })); hit.rotation.y = Math.PI; hit.position.set(0, VY, F - .25); g.add(hit);
+        hit.userData = { type: 'vault' }; world.interactive.push(hit); (hall.extras ||= []).push(hit);
+        const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2, seg = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+        const END = 2.6, V = world.vault = { t: 0, dir: 0, open: false, toggle() { this.open = !this.open; this.dir = this.open ? 1 : -1.4; } };
+        const pose = t => {
+          wheel.rotation.z = -ease(seg(t, 0, 1.1)) * Math.PI * 3;
+          pivot.rotation.y = A0 + (A1 - A0) * ease(seg(t, .75, 2.6));
+          roomU.uGlow.value = .55 + .75 * ease(seg(t, .75, 2.6));
+        };
+        pose(0);
+        const cp = new THREE.Vector3(), vw = new THREE.Vector3(0, VY, VZ);
+        (world.tickers ||= []).push((tt, dt) => {
+          if (V.open && (world._vaultChk = (world._vaultChk || 0) + 1) % 20 === 0) { g.updateMatrixWorld(); if (world.camera.position.distanceTo(g.localToWorld(cp.copy(vw))) > 9) V.toggle(); }   // walked away: it closes behind you
+          if (!V.dir) return; V.t = Math.min(END, Math.max(0, V.t + dt * V.dir)); pose(V.t); if (V.t === 0 || V.t === END) V.dir = 0; });
+      }
       // a brass trolley of bundles, on the currency side of the vault
       const tx = TELLER.side * 2.65, tz = z1 - 1.35, tw = .62, tl = .95;
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) { cyl(.014, .014, .82, brass, tx + sx * tw / 2, .5, tz + sz * tl / 2, 10); cyl(.045, .045, .03, black, tx + sx * tw / 2, .045, tz + sz * tl / 2, 16).rotation.z = Math.PI / 2; }
@@ -340,11 +358,32 @@ export function bankSteps(world, hall, HALL_H) {
       const picT = Object.fromEntries(RECORDS.map(r => [r.file, img(`assets/wall/albums/pic_${r.file}.jpg`)]));   // (2026-11-29) picture discs: the whole cover on the record's face
       const recM = new THREE.MeshBasicMaterial({ map: picT['01'] });
       const disc = add(recG, recM, 0, .1, 0, tt); spin(disc, -.55, 'y');   // turning slowly enough to read the cover
+      // (2026-12-11) the light lying still on the grooves while the record turns under it: two soft streaks, so the turning reads
+      { const sh = canvasTex((c, w, h) => { c.translate(w / 2, h / 2); for (const a of [-.5, Math.PI - .5]) { c.save(); c.rotate(a);
+          const gr = c.createLinearGradient(-w * .09, 0, w * .09, 0); gr.addColorStop(0, 'rgba(255,240,220,0)'); gr.addColorStop(.5, 'rgba(255,240,220,.85)'); gr.addColorStop(1, 'rgba(255,240,220,0)');
+          c.fillStyle = gr; c.beginPath(); c.moveTo(0, 0); c.lineTo(-w * .1, -h * .5); c.lineTo(w * .1, -h * .5); c.closePath(); c.fill(); c.restore(); }
+          const rg = c.createRadialGradient(0, 0, w * .08, 0, 0, w * .5); rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(.25, 'rgba(0,0,0,0)'); c.globalCompositeOperation = 'destination-out'; c.fillStyle = rg; c.fillRect(-w / 2, -h / 2, w, h); }, 256, 256);
+        const shM = new THREE.MeshBasicMaterial({ map: sh, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false });
+        add(recG, shM, 0, .1015, 0, tt); }
       cyl(.004, .004, .02, brass, 0, .105, 0, 8, tt);
       cyl(.028, .032, .035, brass, sd * .19, .1, .2, 16, tt);
-      rod(new THREE.Vector3(sd * .19, .125, .2), new THREE.Vector3(sd * .15, .115, -.02), .006, brass, tt);
-      box(.03, .012, .05, '#202020', K.steelM, sd * .148, .108, -.04, tt);   // the arm rests at the outer groove, clear of the label
+      // (2026-12-11, his ask) the tonearm moves: it lifts off and swings out when the record changes, swings back and drops in the groove, and then the record turns
+      const arm = new THREE.Group(); arm.userData.dynamic = true; arm.position.set(sd * .19, .125, .2); tt.add(arm);
+      const AD = new THREE.Vector3(sd * -.04, -.01, -.22);
+      rod(new THREE.Vector3(), AD, .006, brass, arm);
+      rod(AD.clone().multiplyScalar(-.12), AD.clone().multiplyScalar(-.3), .014, K.steelM, arm);   // the counterweight
+      box(.03, .012, .05, '#202020', K.steelM, sd * -.042, -.017, -.24, arm);                      // the head, at the outer groove
+      rod(new THREE.Vector3(sd * -.03, -.012, -.255), new THREE.Vector3(sd * -.005, -.006, -.262), .0025, brass, arm);   // the finger lift
+      { const rest = new THREE.Mesh(lit(new THREE.CylinderGeometry(.006, .006, .03, 8), '#202020'), K.steelM); rest.position.set(sd * .25, .105, -.02); tt.add(rest); }   // the arm rest, off the platter
       shade('rect', 1.5, 1.7, .42, cx - sd * .05, zc);
+      // (2026-12-11, his ask) the listening corner a little warm: lamp-light pools on the floor and the wall, nothing lit (a picture of warm light, so no new lights)
+      { const glow = T.glow ||= canvasTex((c, w, h) => { const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, 256, 256);
+        const pool = (w, h, col, a, x, y, z, ry, rx) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: glow, color: new THREE.Color(col).multiplyScalar(a), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+          m.position.set(x, y, z); m.rotation.set(rx || 0, ry || 0, 0, 'YXZ'); m.raycast = () => {}; g.add(m); return m; };
+        pool(4.2, 3.6, '#ff9a4a', .22, sd * 2.9, .02, zc + .4, 0, -Math.PI / 2);          // on the floor round the rug and the console
+        pool(3.4, 2.6, '#ffb066', .2, sd * (xw - .015), 1.35, zc + .1, face);             // on the wall behind the turntable
+        pool(1.3, 1.3, '#ffc98a', .28, cx, top + .03, zc, 0, -Math.PI / 2);                // on the turntable's marble top
+        pool(1.6, 1.6, '#ffcf8a', .35, sd * 3.3, HALL_H - 2.45, zc + .7, face); }        // round the chandelier
       // the four sleeves on a brass ledge above: click one to put it on
       const ledgeY = 1.42, lxw = sd * (xw - .07);
       box(.1, .025, 2.0, '#d2ab62', brass, sd * (xw - .05), ledgeY, zc);
@@ -393,12 +432,61 @@ export function bankSteps(world, hall, HALL_H) {
         shade('rect', .9, 2.4, .35, 0, bz); }
       // picking a record: the chosen sleeve stands proud, the disc swaps, the plate is rewritten, the page is told (it plays the song once one is added)
       const lift = k => sleeves.forEach((s, i) => { s.holder.position.y = ledgeY + .015 + (i === k ? .05 : 0); s.holder.position.x = lxw - sd * (i === k ? .05 : 0); });
-      world.recordPlayer = { k: 0, records: RECORDS, play(k) {
-        if (k === this.k) return; this.k = k; const r = RECORDS[k];
-        recM.map = picT[r.file] || recM.map; recM.needsUpdate = true; drawPlate(r.title); lift(k);
-        dispatchEvent(new CustomEvent('navgod-record', { detail: { k, ...r } }));
+      // (2026-12-11, his pick) a new record slides out of its sleeve and floats down onto the platter, the old one lifts off back toward its own
+      const fly = [0, 1].map(() => { const m = new THREE.Mesh(recG, new THREE.MeshBasicMaterial({ map: picT['01'], transparent: true })); m.visible = false; m.raycast = () => {}; tt.add(m); return m; });
+      const qFace = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-sd, 0, 0)), Q0 = new THREE.Quaternion(), qS = new THREE.Quaternion(), YA = new THREE.Vector3(0, 1, 0);
+      const sleeveAt = k => { sleeves[k].m.updateMatrixWorld(true); const p = sleeves[k].m.getWorldPosition(new THREE.Vector3()); p.x -= sd * .03; tt.updateMatrixWorld(true); return tt.worldToLocal(p); };
+      let anim = null; const DOWN = new THREE.Vector3(0, .1, 0);
+      (world.tickers ||= []).push((t, dt) => { if (!anim) return;
+        const q = Math.min(1, (performance.now() - anim.t0) / anim.ms), e = q < .5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2;
+        const a = fly[0]; a.position.copy(anim.from).lerp(DOWN, e); a.position.y += Math.sin(Math.PI * e) * .16 + (1 - e) * .0;
+        anim.rot += dt * 5 * Math.sin(Math.PI * e);   // it turns as it comes, and settles still on the platter
+        a.quaternion.slerpQuaternions(qFace, Q0, Math.min(1, e * 1.25)).multiply(qS.setFromAxisAngle(YA, anim.rot));
+        const q2 = Math.min(1, q * 1.8), e2 = q2 * q2 * (3 - 2 * q2), b = fly[1];   // the old one: up, toward its sleeve, fading
+        b.position.copy(DOWN).lerp(anim.back, e2 * .8); b.position.y += Math.sin(Math.PI * Math.min(1, e2 * 1.2)) * .12; b.quaternion.slerpQuaternions(Q0, qFace, e2).multiply(qS.setFromAxisAngle(YA, anim.rot0 - e2 * 1.5)); b.material.opacity = 1 - e2; b.visible = q2 < 1;
+        if (q >= 1) { recM.map = anim.map; disc.visible = true; a.visible = b.visible = false; anim = null; }
+      });
+      const flight = (k, old) => { const nm = picT[RECORDS[k].file] || recM.map;
+        fly[1].material.map = recM.map; fly[0].material.map = nm; fly[0].material.opacity = 1;
+        anim = { t0: performance.now(), ms: 1500, from: sleeveAt(k), back: sleeveAt(old), map: nm, rot: 0, rot0: disc.rotation.y };
+        fly[0].position.copy(anim.from); fly[0].quaternion.copy(qFace); fly[0].visible = true; fly[1].position.copy(DOWN); fly[1].visible = true; disc.visible = false; };
+      // the change, in order: arm up (0–.45 s), arm out while the record slows (to 1.2), records swap (1.2–2.7), arm back (2.75–3.35), needle down (to 3.75): the song starts, the record spins up
+      const SPIN = -.55, ARM_OUT = -.45 * sd, AY = arm.position.y, ez = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2, sg = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+      let seq = null, pending = null;
+      world.tickers.push(() => { if (!seq) return; const T = (performance.now() - seq.t0) / 1000;
+        arm.position.y = AY + .028 * ez(sg(T, 0, .45)) * (1 - ez(sg(T, 3.35, 3.75)));
+        arm.rotation.y = ARM_OUT * ez(sg(T, .45, 1.15)) * (1 - ez(sg(T, 2.75, 3.35)));
+        disc.userData.spin = SPIN * (T < 2 ? 1 - ez(sg(T, .3, 1.2)) : ez(sg(T, 3.75, 4.6)));
+        if (T >= 1.2 && !seq.flew) { seq.flew = true; flight(seq.k, seq.old); }
+        if (T >= 3.75 && !seq.played) { seq.played = true; world.recordPlayer.playing = seq.k; dispatchEvent(new CustomEvent('navgod-record', { detail: { k: seq.k, ...RECORDS[seq.k] } })); }
+        if (T >= 4.6) { disc.userData.spin = SPIN; arm.position.y = AY; arm.rotation.y = 0; seq = null; if (pending != null) { const p = pending; pending = null; world.recordPlayer.play(p); } } });
+      world.recordPlayer = { k: 0, playing: 0, next: null, records: RECORDS, play(k) {
+        if (seq) { pending = k === seq.k ? null : k; return; }   // (a pick mid-change: taken when this one has dropped)
+        if (k === this.k) return; const old = this.k; this.k = k;
+        seq = { t0: performance.now(), k, old }; this.next = k; drawPlate(RECORDS[k].title); lift(k);
+        setTimeout(() => { if (seq?.k === k && !seq.played) this.playing = -1; }, 300);   // the old song fades as the arm lifts
       } };
       lift(0);
+    },
+
+    // ---------------------------------------------------------------- 5 · (2026-12-11, his picks) one bank wall on the right: the notes on the cream marble in brass frames; the ceiling lights warm
+    () => {
+      const arts = []; g.traverse(o => { if (o.userData.type === 'work' && o.userData.salon && o.userData.frame?.isObject3D && o.isMesh && o.userData.frame !== o) arts.push(o); });
+      const notesF = arts.find(a => a.userData.id === 'currency')?.userData.frame;
+      if (notesF) { const brassBar = (w, h, x, y) => { const m = new THREE.Mesh(lit(new THREE.BoxGeometry(w, h, .05), '#d2ab62'), brass); m.position.set(x, y, .05); notesF.add(m); };
+        for (const b of [...notesF.children]) { const p = b.geometry?.parameters; if (!b.isMesh || b.geometry.type !== 'BoxGeometry' || Math.abs(p.depth - .028) > .001) continue;
+          const t = .035, { width: w, height: h } = p, { x, y } = b.position; brassBar(w + 2 * t, t, x, y + h / 2 + t / 2); brassBar(w + 2 * t, t, x, y - h / 2 - t / 2); brassBar(t, h, x - w / 2 - t / 2, y); brassBar(t, h, x + w / 2 + t / 2, y); }
+        notesF.traverse(o => { const p = o.geometry?.parameters; if (o.isMesh && o.geometry.type === 'PlaneGeometry' && Math.abs(p.height - .3) < .001 && p.width > 2) o.material.color.set('#6b4b1e'); }); }   // the title: bronze letters on the marble
+      // (2026-12-11, his ask) the room's own lights warm and comforting: the ring pendants glow amber and each lays a soft warm pool on the floor (painted light: no new lights)
+      const P = world.chandeliers || [], mine = P.filter(c => { for (let o = c; o; o = o.parent) if (o === g) return true; return false; });
+      const ringM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffc583').multiplyScalar(2.0) }), poolM = new THREE.MeshBasicMaterial({ map: world.softTex(), color: new THREE.Color('#ff9f4f').multiplyScalar(.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      g.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+      for (const c of mine) { c.traverse(o => { const m = o.material; if (!m) return;
+          if (m.isMeshBasicMaterial && !m.map && !m.transparent && m.color.r > 1.5) o.material = ringM;                      // the band of light
+          else if (m.map && m.transparent && !m.isSpriteMaterial) { o.material = m.clone(); o.material.color.set('#ffd7a3').multiplyScalar(1.45); }   // the frosted diffuser
+          else if (m.isSpriteMaterial) { o.material = m.clone(); o.material.color.set('#ffb469'); o.material.opacity = .55; } });   // the glow round it
+        const p = c.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+        const f = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4), poolM); f.rotation.x = -Math.PI / 2; f.position.set(p.x, .02, p.z); f.raycast = () => {}; g.add(f); }
     },
   ];
 }
@@ -419,7 +507,8 @@ export function bankStops(world, hall) {
   const g = hall.group, xw = hall.W / 2, T = TELLER, P = PLAYER;
   const mk = (id, z, pose, zoom, extra = {}) => { const o = new THREE.Object3D(); o.userData = { type: 'work', id, hallId: hall.def.id, frame: o, size: [2, 1], z, pose, zoom, salon: true, ...extra }; g.add(o); hall.exhibits.push(o); return o; };
   mk('currency', 4.0, [T.side * (xw - 1.75), 2.15, T.z + .1, T.side * (xw - .58), 1.08, T.z + .1], 64);   // over the counter, looking down at the ledge
-  mk('albums', 6.0, [P.side * (xw - 1.95), 2.45, P.z + .15, P.side * (xw - .42), 1.08, P.z + .15], 56, { player: true });   // high, looking down onto the spinning record   // higher: looking down onto the spinning record
+  { const z1 = -hall.L / 2 + 15.9; mk('currency', 4.5, [0, 1.62, z1 - 5.6, 0, 1.68, z1], 50, { vault: true }); }   // (2026-12-11) facing the vault: click it open
+  mk('albums', 6.0, [P.side * (xw - 1.55), 1.52, P.z - .7, P.side * (xw - .56), .9, P.z - .02], 40, { player: true });   // (2026-12-11, his ask) seated by the console, close on the turning record (he kept this over the wider view)   // high, looking down onto the spinning record   // higher: looking down onto the spinning record
 }
 
 /* each album sleeve on the wall lets its record peek out and turn, slowly, on the open side */

@@ -69,7 +69,14 @@ body.intro #nav,body.intro #cap,body.intro #dots{opacity:0;pointer-events:none}
 #intro .t1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #intro .note{position:absolute;left:58.5%;top:46%;width:calc(var(--u)*9);color:#e0432f;font:400 calc(var(--u)*2.6)/1 'Reenie Beanie',cursive;transform:rotate(-6deg);opacity:.85;transition:transform .3s,opacity .3s;pointer-events:none}
 #intro .note span{display:block;margin-left:calc(var(--u)*2.4)}#intro .note svg{display:block;width:calc(var(--u)*5.4);margin-top:calc(var(--u)*-.4)}#cap,#dots{transition:opacity 1s}#nav{transition:opacity 1s}
-</style></head><body>
+</style><style>
+/* (2026-12-11) portrait phones and iPads: the room was a thin 16:9 strip in the middle of a tall screen. Now it fills most of the
+   height, wider than the screen, and the view glides left/right to follow the worm (a panorama) */
+@media (max-aspect-ratio:1/1){#rm{width:min(calc(100vh * 16 / 9),230vw);flex:none;will-change:transform}}
+@media (max-aspect-ratio:1/1) and (min-width:600px){#rm{width:min(calc(100vh * 16 / 9),165vw)}}
+@media (max-aspect-ratio:1/1) and (max-width:599px){#pv .nl,#nx .nl{display:none}}
+</style>
+</head><body>
 <div id=st><div id=rm>
 <div id=cam><img id=bg alt=room><canvas id=ea class=ea></canvas><canvas id=em class=ea></canvas><img id=pp alt=me><img id=c1L class=curt src="room1_curtL.webp" alt="" style="left:29%;width:19.8%;transform-origin:0 50%"><img id=c1R class=curt src="room1_curtR.webp" alt="" style="left:48.8%;width:21.2%;transform-origin:100% 50%"><svg id=sv viewBox="0 0 100 100" preserveAspectRatio=none></svg>
 <div id=r5><div id=wf><canvas id=wv width=1000 height=1250></canvas></div><div id=wl></div><div id=acts><button id=again>↻ WEAVE AGAIN</button><button id=dl>⤓ DOWNLOAD</button></div></div></div>
@@ -434,7 +441,7 @@ let hy=.556-Math.pow(Math.random(),.8)*top;   // a low drift of scraps along the
 const drift=k>=136;S.push({f:scrap(im,w,h,pad,false),b:scrap(im,w,h,pad,true),hx,hy,ha:rr(-Math.PI,Math.PI),x:hx,y:hy,a:0,vx:0,vy:0,va:0,fl:0,vf:0,hit:-1,al:1,drift,fall:{t0:performance.now()+(drift?rr(1500,6000):rr(0,1700)+Math.abs(xn)*500),dur:rr(1100,1700)*(drift?2.2:1),x0:hx+rr(-.12,.12),y0:-.06-rr(0,.12),ph:rr(0,6),sw:rr(.015,.04)*(drift?1.8:1)}})}
 S.forEach(o=>{o.a=o.ha;try{const d=o.f.getContext('2d').getImageData(o.f.width>>1,o.f.height>>1,1,1).data;o.col=[d[0],d[1],d[2]]}catch(e){o.col=[200,60,40]}});S.sort((p,q)=>p.hy-q.hy);
 // the title, in two lines
-const T=.084*U;[['CENTER',.098],['PIECE',.2]].forEach(([word,y],li)=>{const adv=.094,x0=.5-(word.length-1)*adv/2;[...word].forEach((ch,i)=>{const hx=x0+i*adv+rr(-.004,.004),hy=y+rr(-.006,.006);
+const VF=Math.min(1,(document.getElementById('st')?.clientWidth||CW)/(rm.offsetWidth||1)/.92),T=Math.min(.084,.122*VF)*U;[['CENTER',.098],['PIECE',.2]].forEach(([word,y],li)=>{const adv=Math.min(.094,.136*VF),x0=.5-(word.length-1)*adv/2;[...word].forEach((ch,i)=>{const hx=x0+i*adv+rr(-.004,.004),hy=y+rr(-.006,.006);
 LT.push({c:letter(ch,arts,T),hx,hy,ha:rr(-.075,.075),x:hx,y:hy,a:0,vx:0,vy:0,va:0,sc:1,k:li*6+i})})});LT.forEach(o=>{o.a=o.ha});return true}
 const toRm=e=>{const r=rm.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.width]};
 const onWorm=q=>{if(!q)return false;for(let i=0;i<seg.length;i+=2){const d=Math.hypot(q[0]-seg[i].x,q[1]-seg[i].y);if(d<(i<4?.04:.024)*Math.max(1,worm.g))return true}return false};
@@ -642,7 +649,7 @@ body.cp-out #cp-guide{opacity:0!important}
 </style>
 <p id=cp-out role=status aria-live=polite></p>
 <script>
-(()=>{if(window.parent===window)return;   // only inside the museum
+(()=>{let fromM=false;try{fromM=sessionStorage.getItem('ng-cp')==='1'}catch(e){}if(window.parent===window&&!fromM)return;   // inside the museum, or (phones/tablets) opened from it
 const $$=i=>document.getElementById(i),OUT=$$('cp-out'),DLB=$$('dl'),AG=$$('again');let n=0,tk=0,room=-1;
 function stop(){clearInterval(tk);tk=0;OUT.classList.remove('on');document.body.classList.remove('cp-out')}
 function draw(){OUT.innerHTML=`Back to the museum in <b>${n}</b><button type=button>stay</button>`;OUT.querySelector('button').onclick=e=>{e.stopPropagation();stop()}}
@@ -653,5 +660,15 @@ DLB.addEventListener('click',()=>{if(tk){n=10;draw()}},true);                 //
 AG.addEventListener('click',stop,true);                                       // weaving again: wait for the new one
 new MutationObserver(()=>{if(tk&&typeof cur==='number'&&cur!==room)stop()}).observe($$('cap'),{childList:true,characterData:true,subtree:true});   // walked to another room
 })();
+</script>
+<script>
+(()=>{const rm=document.getElementById('rm'),st=document.getElementById('st');if(!rm||!st)return;let x=0,last=0;
+function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000||0);last=now;
+  const rw=rm.offsetWidth,vw=st.clientWidth,room=(rw-vw)/2;if(room<=1){if(x){x=0;rm.style.transform=''}return}
+  let fx=.5;try{const h=seg&&seg[0];if(h&&isFinite(h.x))fx=h.x}catch(e){}
+  if(document.getElementById('wv')&&getComputedStyle(document.getElementById('wv')).opacity>.3)fx=.5;   // the woven piece: centred
+  const want=Math.max(-room,Math.min(room,(.5-fx)*rw));x+=(want-x)*Math.min(1,dt*2.2);
+  rm.style.transform=`translateX(${x.toFixed(1)}px)`}
+requestAnimationFrame(tick);addEventListener('resize',()=>{try{fit()}catch(e){}})})();
 </script>
 </body></html>

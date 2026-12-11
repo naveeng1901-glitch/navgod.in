@@ -19,6 +19,7 @@ function adoptKTX(t, ct) {   // turn a placeholder texture (already on its mater
   t.isCompressedTexture = true; t.image = ct.image; t.mipmaps = ct.mipmaps; t.format = ct.format; t.type = ct.type; t.colorSpace = ct.colorSpace;
   t.generateMipmaps = false; t.flipY = false; t.minFilter = ct.mipmaps.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   t.userData.ktx = true; delete t.userData.fullSrc; t.needsUpdate = true;
+  if (DEVICE.mobile) t.onUpdate = () => { t.onUpdate = null; for (const m of t.mipmaps || []) m.data = new Uint8Array(0); };   // (2026-12-11) phones: once it is on the graphics card, the copy in memory goes
 }
 const artSrc = (t, url) => { if (typeof url === 'string' && !/bake_|\/materials\//.test(url)) t.userData.sharpSrc = url; };   // the original picture: streamed in when you stand at the work (world.sharpen)
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -265,13 +266,14 @@ export class Museum {
       const f = this.prep.n ? Math.min(1, this.prep.d / this.prep.n) : 0;
       if (!this.allReady) ui.progress && ui.progress(Math.min(.99, .25 + .74 * f));
       if (!this.allReady && this.ready && this.prep.open <= 0 && this.prep.d >= this.prep.n && !(this._upQ && this._upQ.length)) {
-        this.allReady = true; this.mark('ready'); ui.progress && ui.progress(1); this._allReadyResolve();
+        this.allReady = true; this.mark('ready'); if (DEVICE.freeCanvases) setTimeout(() => { const n = DEVICE.freeCanvases(); this.mark?.('freed ' + n); }, 8000); ui.progress && ui.progress(1); this._allReadyResolve();
       }
     };
     THREE.DefaultLoadingManager.onProgress = (url, done, total) => ui.progress && !this.allReady && ui.progress(.25 * done / Math.max(1, total));
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     // (no clipping planes: they made every shader need a second version. Seeing in from above uses the camera's near limit instead.)
-    this.gpu = detectTier(r); this.Q = { ...TIERS[this.gpu.tier], ...(MOBILE_Q[this.gpu.device] || {}) }; LIGHT = DEVICE.mobile || this.gpu.tier === 'low';
+    this.gpu = detectTier(r); document.documentElement.dataset.tier = this.gpu.tier;   // (CSS can go lighter on built-in graphics)
+    this.Q = { ...TIERS[this.gpu.tier], ...(MOBILE_Q[this.gpu.device] || {}) }; LIGHT = DEVICE.mobile || this.gpu.tier === 'low';
     if (/[?&]stats/.test(location.search)) { const el = document.createElement('pre'); el.style.cssText = 'position:fixed;left:6px;top:calc(env(safe-area-inset-top,0px) + 70px);z-index:999;margin:0;padding:6px 8px;font:10px/1.35 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.72);border-radius:6px;pointer-events:none;white-space:pre-wrap;max-width:92vw'; document.body.appendChild(el); this._stats = { el }; this.mark('start'); }
     this.prMax = this.Q.prMax; this.pr = this.Q.prStart;
     r.setPixelRatio(this.pr); r.setSize(innerWidth, innerHeight);
@@ -697,7 +699,7 @@ export class Museum {
   /* ---------- the showreel: a framed screen on the end wall, turning the 3D work round one piece at a time ---------- */
   buildReel(origin, wallZ) {
     const W = 6.2, H = W * 9 / 16, Y = 3.5;
-    const rt = new THREE.WebGLRenderTarget(1920, 1080, { samples: 4 }); rt.texture.colorSpace = THREE.SRGBColorSpace;
+    const rt = DEVICE.mobile ? new THREE.WebGLRenderTarget(960, 540, { samples: 0 }) : new THREE.WebGLRenderTarget(1920, 1080, { samples: 4 }); rt.texture.colorSpace = THREE.SRGBColorSpace;   // (phones: a quarter of the size, no multisampling: ~70 MB less)
     const fr = new THREE.Group(); fr.position.set(origin.x, Y, wallZ - .36); fr.rotation.y = Math.PI; this.scene.add(fr);
     const bez = new THREE.Mesh(new THREE.BoxGeometry(W + .16, H + .16, .06), new THREE.MeshStandardMaterial({ color: '#0d0d0d', roughness: .35, metalness: .4 })); bez.position.z = -.03; fr.add(bez);
     const rim = new THREE.Mesh(new THREE.BoxGeometry(W + .1, H + .1, .05), new THREE.MeshStandardMaterial({ color: '#2b2b2e', roughness: .32, metalness: .85, envMap: this.caseEnv || null })); rim.position.z = -.045; fr.add(rim);   // (2026-11-29) a slim modern set: gunmetal edge, no gilt frame
@@ -3940,7 +3942,7 @@ export class Museum {
   }
 
   hoverTest() {
-    const atBk = this.state === 'exhibit' && (this.exhibitObj?.userData.book || this.atPlayer);   // at a book in Hall 04 the pages stay clickable (and Hall 05's record sleeves at the turntable)
+    const atBk = this.state === 'exhibit' && (this.exhibitObj?.userData.book || this.atPlayer || this.exhibitObj?.userData.vault);   // at a book in Hall 04 the pages stay clickable (and Hall 05's record sleeves at the turntable)
     if ((!['rotunda', 'hall', 'backroom'].includes(this.state) && !atBk) || this.ring.dragging) { this.setHover(null); return; }
     { const e = this.camera.matrixWorld.elements, k = this._hk || (this._hk = new Float32Array(19));   // nothing moved (pointer, camera, state): the last answer still stands
       let same = k[16] === this.ndc.x && k[17] === this.ndc.y && k[18] === (this.state.length + (this.place || '').length * 31) && !this.desk?.held && !this.desk?.active;
@@ -3974,6 +3976,7 @@ export class Museum {
     if (u.type === 'arch') { u.mat.color.set('#ff2a1a').multiplyScalar(2.6); this.ui.hover(u.hall === BACKROOM ? 'Enter · 06 After Hours' : `Enter · ${u.hall.num} ${u.hall.title}`, true); }
     if (u.type === 'heart') this.ui.hover(this.heartOpen ? 'Enter CenterPiece · the heart' : 'CenterPiece · opens after After Hours', true);
     if (u.type === 'record') { this.ui.hover(this.recordPlayer?.k === u.k ? `${u.title} · playing` : `Play ${u.title}`, true); return; }
+    if (u.type === 'vault') { this.ui.hover(this.vault?.open ? 'Close the vault' : 'Open the vault', true); return; }
     if (u.type === 'work' && u.book && this.exhibitObj === o && this.state === 'exhibit') return;   // the open book: its label is set by the hover
     if (u.type === 'work') {
       const w = WORKS[u.id]; this.ui.hover(`${w.title} · look closer`, true);
@@ -4006,6 +4009,7 @@ export class Museum {
     const o = this.hovered; if (!o) return;
     const u = o.userData;
     if (u.type === 'record') { this.recordPlayer?.play(u.k); this.hovered = null; return this.setHover(o); }   // Hall 05: put this record on
+    if (u.type === 'vault') { this.vault?.toggle(); this.hovered = null; return this.setHover(o); }   // Hall 05: the vault swings open (or shut)
     if (this.journey?.on && !this.journey.off) {
       if (u.book && this.atBook === u.book) return this.bookClick(o);   // the open book: turn a page by hand; past the last, read the case
       if (u.type === 'work') return this.seekTo(this.journey.nodes.find(n => n.work === u.id));
@@ -4201,7 +4205,13 @@ export class Museum {
      and his name signs itself in red ink. "Say hi" opens the compass; "Keep looking" (or walking on) brings the lights back.
      Only the baked colour multipliers move (no lights added, no recompiles); the page side is DOM + one small SVG. */
   async closingCredits(o = {}) {
-    if (this._creditsOn || !this.bakedMats) return; this._creditsOn = true;
+    if (this._creditsOn) return;
+    if (!this.bakedMats) {   // (2026-12-11) phones/tablets come back from CenterPiece on a fresh page: wait for the museum, then play them if you are still at the heart
+      this._creditsOn = true; await this.allReadyP; this._creditsOn = false;
+      for (let i = 0; i < 60 && !this.bakedMats; i++) await new Promise(r => setTimeout(r, 250));
+      if (!this.bakedMats || this.place !== 'rotunda' || this.journey?.seek != null) return;
+    }
+    this._creditsOn = true;
     const wait = ms => new Promise(r => setTimeout(r, ms)), J = this.journey;
     const ui = this.ui.credits?.({ onEnd: () => this.endCredits() });
     this._dim = {}; this.rampExposure(.7, 9000);
@@ -4643,7 +4653,7 @@ export class Museum {
     try { if (location.hash !== '#centerpiece') history.pushState({ cp: 1 }, '', '#centerpiece'); } catch (e) {}
   }
   async enterLoom() {
-    this.ui.atHeart?.(false); this.loomFocus = true;
+    this.ui.atHeart?.(false); this._focusMute = false; this.loomFocus = true;
     if (this.state !== 'rotunda') await this.goRotunda(true);
     this.setHover(null); this.ui.focus(null);
     this.state = 'travel'; this.ui.place('travel', 'centerpiece', 'CenterPiece', '');
@@ -4854,6 +4864,7 @@ export class Museum {
      then the credits pulled it again to After Hours: three legs and a pause. Now, the first time out, the move away from the ring
      IS the first glide of the credits; otherwise it lands exactly on the stop before the heart, where the walk picks up. */
   async outOfLoom(c, via) {
+    this._focusMute = true; this.loomFocus = false;
     const J = this.journey; if (J) { this.journeyStartS = J.nodes[J.nodes.length - 2].d; J.on = false; }
     if (this._creditsDue && !this._creditsShown && this.bakedMats) {
       this._creditsDue = false; this._creditsShown = true;
@@ -4868,6 +4879,7 @@ export class Museum {
 
   /* coming back: the worm spins a chrysalis, the butterfly bursts out */
   async returnFromHeart() {
+    this._focusMute = true; this.loomFocus = false;
     this._creditsDue = true;
     this.ceilings.forEach(c => (c.visible = true));
     this.fog.density = this.baseFog;
@@ -5152,7 +5164,7 @@ export class Museum {
     else { this.camera.position.copy(this.goalPos); this.lookCur.copy(this.goalLook); this.camera.lookAt(this.goalLook); }
     { // (2026-12-09, his call) facing CenterPiece and going in: the busy Rotunda behind the ring sinks into the dark (blurred on strong GPUs),
       // so only the ring reads. A DOM layer that follows the ring on screen: no lights, no shaders, nothing recompiles
-      const want = this.loomFocus && LOOM ? 1 : 0; this._lf = (this._lf || 0) + (want - (this._lf || 0)) * (1 - Math.exp(-dt * (want ? 2.4 : 3.5)));
+      const want = this.loomFocus && LOOM && !this._focusMute && !this._creditsOn ? 1 : 0;   /* (2026-12-11, his note) never on the way back out of CenterPiece or in the credits */ this._lf = (this._lf || 0) + (want - (this._lf || 0)) * (1 - Math.exp(-dt * (want ? 2.4 : 3.5)));
       if (this._lf > .004 || this._lfOn) { this._lfOn = this._lf > .004; const rs = this.ringScreen(new THREE.Vector3(0, LOOM_Y, 0)); if (rs) this.ui.loomFocus?.(rs, this._lfOn ? this._lf : 0); } }
     { const fg = this.fovFor(this.journey?.on && !this.journey.off && this.fovGoal ? this.fovGoal : 55);   // the vitrine zoom (see updateJourney); taller on a portrait screen
       if (Math.abs(this.camera.fov - fg) > .02) { this.camera.fov += (fg - this.camera.fov) * (1 - Math.exp(-dt * 3.5)); this.camera.updateProjectionMatrix(); } }
