@@ -35,7 +35,7 @@ let onPlace = () => {};   // set below: Hall 05's records follow the room
 
 const fromHeart = location.hash === '#from-centerpiece';
 // the page was reloaded while you were inside (a phone ran out of memory, or you pressed reload): straight back to the stop you were on
-const resume = (() => { try { const nav = performance.getEntriesByType('navigation')[0], at = JSON.parse(sessionStorage.getItem('ng-at') || 'null');
+const resume = null && (() => { try { const nav = performance.getEntriesByType('navigation')[0], at = JSON.parse(sessionStorage.getItem('ng-at') || 'null');
   return nav && nav.type === 'reload' && at && Date.now() - at.t < 30 * 60e3 ? at.d : null; } catch (e) { return null; } })();
 const toRotunda = location.hash === '#rotunda' || resume != null;
 if (fromHeart || toRotunda) history.replaceState(null, '', location.pathname + location.search);
