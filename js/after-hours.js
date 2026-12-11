@@ -8,7 +8,7 @@
    Everything here is built at startup or in the background before you can reach the room. No lights are added.
    ========================================================= */
 import * as THREE from 'three';
-import { DEVICE, setVol, getVol } from './device.js';
+import { DEVICE, setVol, getVol, VOL_FIXED } from './device.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const WALNUT = '#3b2416', BRASS = '#c8963e';
@@ -430,7 +430,11 @@ function afterHoursExtras(w, A, { Z0, Z1, H, add, env, brass, soft, strip }) {
   const tick = (t, dt) => {
     for (const f of flames) { const k = .85 + .15 * Math.sin(t * 13 + f.ph) * Math.sin(t * 7.3 + f.ph * 2); f.m.scale.set(1, k, 1); f.m.lookAt(w.camera.position.x, f.m.position.y, w.camera.position.z); }
     const v = A.tv.video, on = !v.paused;
-    if (on && !beat.tried) { beat.tried = true; try { const AC = window.__ngAC || (window.__ngAC = new (window.AudioContext || window.webkitAudioContext)()); const src = AC.createMediaElementSource(v), an = AC.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .3; an.minDecibels = -85; an.maxDecibels = -5;   // (headroom: at the default range the bass sat at the top and hid the kicks) src.connect(an); an.connect(AC.destination); beat.an = an; beat.data = new Uint8Array(an.frequencyBinCount); AC.resume?.();
+    // (2026-12-11 fix: on navgod.in the TV stayed dark. A video routed into an audio context that the browser holds suspended, e.g. a visit
+    // resumed without a click, stops advancing. So the screen's sound is only read once the audio context is really running; until then
+    // the fire keeps the steady fallback beat. iPhone/iPad route the TV through device.js's own gain, so it is not touched there.)
+    if (on && !beat.tried && !VOL_FIXED && !beat.ac) { try { beat.ac = window.__ngAC || (window.__ngAC = new (window.AudioContext || window.webkitAudioContext)()); if (beat.ac.state !== 'running') { beat.ac.resume?.().catch(() => {}); const go = () => beat.ac.resume?.().catch(() => {}); addEventListener('pointerdown', go, { once: true }); addEventListener('keydown', go, { once: true }); } } catch (e) { beat.tried = true; } }
+    if (on && !beat.tried && beat.ac && beat.ac.state === 'running') { beat.tried = true; try { const AC = beat.ac; const src = AC.createMediaElementSource(v), an = AC.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .3; an.minDecibels = -85; an.maxDecibels = -5;   /* (headroom: at the default range the bass sat at the top and hid the kicks) */ src.connect(an); an.connect(AC.destination); beat.an = an; beat.data = new Uint8Array(an.frequencyBinCount); AC.resume?.();
       const wake = () => { if (AC.state !== 'running') AC.resume?.(); }; addEventListener('pointerdown', wake); addEventListener('keydown', wake); } catch (e) { beat.an = null; } }
     // (2026-12-11, his ask: the fire in time with the song) the kick drum is found as a jump in the low bass (40–190 Hz) above its own recent average,
     // so every hit lifts the flames at once and they fall back before the next; the song's overall loudness sets how high they burn between hits
@@ -440,8 +444,10 @@ function afterHoursExtras(w, A, { Z0, Z1, H, add, env, brass, soft, strip }) {
     beat.v += (e - beat.v) * (1 - Math.exp(-dt * (e > beat.v ? 25 : 6)));
     beat.avg = (beat.avg ?? bass) + (bass - (beat.avg ?? bass)) * (1 - Math.exp(-dt * 1.8));
     beat.loud = (beat.loud ?? e) + (e - (beat.loud ?? e)) * (1 - Math.exp(-dt * 1.2));
-    const hit = Math.min(1, Math.max(0, (bass - beat.avg * 1.06) / (.02 + beat.avg * .12)));
-    beat.kick = Math.max(hit, (beat.kick || 0) - dt * 3.2);
+    // (tuned on the real song: a kick is a sudden 15-20% jump in the low bass; trigger on the jump, one flare per kick, then a short rest)
+    if (live) { const rise = (bass - beat.avg * 1.1) / (.015 + beat.avg * .1); beat.rest = Math.max(0, (beat.rest || 0) - dt);
+      if (rise > .5 && !beat.rest) { beat.kick = Math.min(1, .55 + .45 * Math.min(1, rise)); beat.rest = .2; } else beat.kick = Math.max(0, (beat.kick || 0) - dt * 3.6); }
+    else beat.kick = Math.max(Math.min(1, Math.max(0, (bass - beat.avg * 1.06) / (.02 + beat.avg * .12))), (beat.kick || 0) - dt * 3.2);
     const p = Math.min(1, Math.max(0, (beat.v - .35) * 2.2)); bar_.material.opacity = .25 + .75 * p; bar_.userData.wash.material.opacity = .06 + .3 * p;
     { const want = on ? Math.min(1, .15 + .55 * Math.min(1, beat.loud * 1.6) * .6 + .8 * beat.kick) : 0;
       fire.u.uBoost.value += (want - fire.u.uBoost.value) * (1 - Math.exp(-dt * (want > fire.u.uBoost.value ? 30 : 7)));
