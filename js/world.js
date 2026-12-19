@@ -7,6 +7,7 @@ import { DEVICE, mob, loadFull } from './device.js';
 import { TOP_HALF } from './loader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { KTX, KTX_M } from './ktx2-list.js';
+import { MODELS_L } from './models-light.js';
 /* KTX2 (2026-11-26): pictures that stay compressed on the graphics card (~8x less memory, no unpacking pause, sharp on phones).
    tools/make_ktx2.py makes k/<path>.ktx2 (+ km/ for phones when the original is over 2048 px) and the list above.
    Any picture without a KTX2 copy, or one that fails to load, falls back to the normal picture. ?ktx=0 turns it off (to compare). */
@@ -242,7 +243,7 @@ const TIERS = {
 };
 // phones and tablets (on top of 'low'): their screens are dense (2-3x), so the resolution is held lower and adapts with the frame rate; smaller shadow maps, less dust
 const MOBILE_Q = {
-  phone:  { prStart: Math.min(devicePixelRatio, 1.75), prMax: Math.min(devicePixelRatio, 2.5), prMin: Math.min(devicePixelRatio, 1.4), shadowMap: 512, dust: 120, noShadows: true },   // (2026-11-29: 1.25x/1.75x on a 3x screen still read as blur on his phone; starts at 1.5x, climbs to 2.25x with time to spare; adapt() lowers it if the phone can't hold the frame rate)
+  phone:  { prStart: Math.min(devicePixelRatio, 1.75), prMax: Math.min(devicePixelRatio, 2.2), prMin: Math.min(devicePixelRatio, 1.4), shadowMap: 512, dust: 120, noShadows: true },   // (2026-11-29: 1.25x/1.75x on a 3x screen still read as blur on his phone; starts at 1.5x, climbs to 2.25x with time to spare; adapt() lowers it if the phone can't hold the frame rate)
   tablet: { prStart: Math.min(devicePixelRatio, 1.75), prMax: Math.min(devicePixelRatio, 2), prMin: Math.min(devicePixelRatio, 1.3), shadowMap: 768, dust: 200, noShadows: true },
 };
 
@@ -266,7 +267,7 @@ export class Museum {
       const f = this.prep.n ? Math.min(1, this.prep.d / this.prep.n) : 0;
       if (!this.allReady) ui.progress && ui.progress(Math.min(.99, .25 + .74 * f));
       if (!this.allReady && this.ready && this.prep.open <= 0 && this.prep.d >= this.prep.n && !(this._upQ && this._upQ.length)) {
-        this.allReady = true; this.mark('ready'); if (DEVICE.freeCanvases) setTimeout(() => { const n = DEVICE.freeCanvases(); this.mark?.('freed ' + n); }, 8000); ui.progress && ui.progress(1); this._allReadyResolve();
+        this.allReady = true; this.mark('ready'); if (DEVICE.freeCanvases) { setTimeout(() => { const n = DEVICE.freeCanvases(); this.mark?.('freed ' + n); this.freePictures(); }, 8000); setTimeout(() => this.freePictures(), 45000); } ui.progress && ui.progress(1); this._allReadyResolve();
       }
     };
     THREE.DefaultLoadingManager.onProgress = (url, done, total) => ui.progress && !this.allReady && ui.progress(.25 * done / Math.max(1, total));
@@ -289,6 +290,7 @@ export class Museum {
       this.Q.msaa = ok ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0) : 0; }   // (2026-12-02) phones/tablets: real 4x multisampling instead of FXAA. A phone's tile GPU does it almost for free, and FXAA softened the art and still let edges crawl (the flicker)
     const rt = new THREE.WebGLRenderTarget(innerWidth * this.pr, innerHeight * this.pr, { type: THREE.HalfFloatType, samples: this.Q.msaa });
     this.composer = new EffectComposer(r, rt);
+    if (DEVICE.mobile) { const b = this.composer.renderTarget1; b.samples = 0; b.depthBuffer = false; }   // (2026-12-20) phones/tablets: the museum is always drawn into the second buffer; the first only takes the finished picture, so it needs no multisampling and no depth (a third of the screen memory)
     { const rp = new RenderPass(this.scene, this.camera), draw = rp.render.bind(rp), cut = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 7.7)];
       rp.render = (...a) => { const r = a[0]; cut[0].constant = topCutY(this.camera.position.y); r.clippingPlanes = this.nearCut && !DEVICE.mobile ? cut : [];   /* (its height follows the camera: same shaders, only the number changes) */ try { draw(...a); }   /* (phones/tablets: no cut, it needs a second version of every shader) */ finally { r.clippingPlanes = []; } };   // from above: a level cut at the ceiling (the old near-plane trick tilted with the camera and sliced the eye)
       this.composer.addPass(rp); }
@@ -2982,17 +2984,18 @@ export class Museum {
   propLoad(name, opts) {
     if (/[?&]props=0/.test(location.search)) return Promise.resolve(null);
     if ((this.isMobile || this.gpu?.tier === 'low') && ['grass_medium_01', 'fern_02', 'mantel_clock_01', 'Chandelier_02', 'brass_pot_01'].includes(name)) return Promise.resolve(null);   // (2026-11-29) phones skip the finest dressing: ~5.5 MB less to fetch and hold   // (a test switch: the museum without the real furniture and plants, to time them)
-    this.prepAdd(); const L = this._propL || (this._propL = new GLTFLoader());
+    this.prepAdd(); const L = this._propL || (this._propL = this.ktx2 ? new GLTFLoader().setKTX2Loader(this.ktx2) : new GLTFLoader());
+    const light = LIGHT && this.ktx2 && MODELS_L.has(name);   // (2026-12-20) phones, tablets, built-in graphics: the same model with its pictures compressed on the graphics card (sharper than the old 512 px cut, and half its memory)
     const after = f => (this.entryReady || this.allReady) ? f() : (this._afterEntry ||= []).push(f);   // (2026-11-29) the furniture waits for Enter: the first rooms get the bandwidth
     // (2026-12-01) a watchdog: on a flaky line one request can stall for ever, and three.js makes every later request for the same file wait on it,
     // so the piece never appears. No answer in 25 s: ask again at a fresh address (twice at most), then give up cleanly.
-    return new Promise(res => after(() => { const go = n => { let fin = false; const u = `assets/models/${name}.glb` + (n ? `?r=${n}` : '');
+    return new Promise(res => after(() => { const go = n => { let fin = false; const u = `assets/models/${light && n < 2 ? 'l/' : ''}${name}.glb` + (n ? `?r=${n}` : '');   /* (the last try takes the plain copy) */
       const retry = e => { if (fin) return; fin = true; clearTimeout(wd); if (n < 2) return go(n + 1); console.warn('[NavGod] prop', name, e || 'timed out'); this.prepTick(); res(null); };
       const wd = setTimeout(() => retry(null), 25000);
       L.load(u, gltf => { if (fin) return; fin = true; clearTimeout(wd);
       this.makeCaseEnvNow(); const o = gltf.scene;
       const small = this.isMobile || this.gpu?.tier === 'low', shrunk = new Map();   // (phones + low tier: the model's 1024 maps drawn down to 512 before upload, a quarter of the memory)
-      const shrink = t => { if (!small || !t || !t.image || t.image.width <= 512) return; let cv = shrunk.get(t.image);
+      const shrink = t => { if (!small || !t || !t.image || t.isCompressedTexture || t.image.width <= 512) return; let cv = shrunk.get(t.image);
         if (!cv) { const i = t.image, k = 512 / Math.max(i.width, i.height); cv = document.createElement('canvas'); cv.width = Math.round(i.width * k); cv.height = Math.round(i.height * k);
           cv.getContext('2d').drawImage(i, 0, 0, cv.width, cv.height); shrunk.set(i, cv); }
         t.image = cv; t.needsUpdate = true; };
@@ -5008,7 +5011,7 @@ export class Museum {
       const rec = { t, set, nt: null, cancel: false }; this._sharpTex.push(rec);
       let L = this._sharpL || (this._sharpL = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }));
       if (LIGHT) { const i0 = t.image || t.mipmaps?.[0] || {}, w0 = i0.width || 0, h0 = i0.height || 0;   // (phones: decoded straight to 1536 px on its long side)
-        if (w0 && h0) { const k = 1536 / Math.max(w0, h0); L = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', resizeWidth: Math.round(w0 * k), resizeHeight: Math.round(h0 * k), resizeQuality: 'high' }); } }
+        if (w0 && h0) { const k = Math.min(1536 / Math.max(w0, h0), DEVICE.kind === 'phone' ? Math.sqrt(1048576 / (w0 * h0)) : 9);   /* (phones: at the size it ends up at, not bigger and then shrunk) */ L = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', resizeWidth: Math.round(w0 * k), resizeHeight: Math.round(h0 * k), resizeQuality: 'high' }); } }
       const done = img => { if (rec.cancel) { try { img.close?.(); } catch (e) {} return; }
         const nt = new THREE.Texture(img); nt.flipY = false; nt.colorSpace = t.colorSpace; nt.wrapS = t.wrapS; nt.wrapT = t.wrapT; nt.repeat.copy(t.repeat); nt.offset.copy(t.offset);
         nt.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); nt.needsUpdate = true;
@@ -5032,13 +5035,25 @@ export class Museum {
     const go = () => { const u = urls.shift(); if (!u) return; fetch(u, { priority: 'low' }).then(r => r.blob()).catch(() => {}).finally(go); };
     go(); go();   // (two at a time, low priority: never in the way of anything the stop itself needs)
   }
+  freePictures() {   // (2026-12-20) phones/tablets: pictures already on the graphics card give up their copy in memory. Not the floating works' (the loom keeps drawing from them), nor drawings that may be redrawn.
+    const keep = new Set((this.floaters || []).map(f => f.m?.material?.map?.source)), by = new Map(), P = this.renderer.properties;
+    const add = t => { if (!t?.isTexture || t.isCompressedTexture || t.isRenderTargetTexture || !t.image) return; if (!by.has(t.source)) by.set(t.source, new Set()); by.get(t.source).add(t); };
+    for (const sc of [this.scene, this.reel?.sc]) sc?.traverse(o => { for (const m of [].concat(o.material || [])) { for (const k in m) add(m[k]); for (const u of Object.values(m.uniforms || {})) add(u?.value); } });
+    let n = 0;
+    for (const [src, ts] of by) { const im = src.data, bmp = typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap, small = [...ts].some(t => t._small === im && !t._full);
+      if (keep.has(src) || !(bmp || small) || [...ts].some(t => { const p = P.get(t); return !p.__webglTexture || p.__version !== t.version; })) continue;
+      src.data = { width: im.width, height: im.height }; if (bmp) im.close(); else im.width = im.height = 0; ts.forEach(t => (t._freed = true)); n++; }
+    this.mark?.('let go ' + n); return n;
+  }
   sharpUpload(nt, rec, set) {   // one sharp picture to the GPU per quiet moment
     // (2026-11-30) with its mip chain again: without it a 1536 px picture drawn smaller (walking away, a wall seen whole) shimmered on his phone. The GPU builds the chain in a few ms.
     nt.generateMipmaps = true; nt.minFilter = THREE.LinearMipmapLinearFilter; nt.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     const q = this._sharpQ || (this._sharpQ = []); q.push([nt, rec, set]); if (this._sharpBusy) return; this._sharpBusy = true;
+    /* (2026-12-20) the unpacked picture is let go the moment it is on the graphics card. It never was: every stop left up to 80 MB behind, 840 MB by the end of the walk, and phones closed and reloaded the page */
+    const shut = t => { const b = t.image; if (b && b.close) { t.image = { width: b.width, height: b.height }; b.close(); } };
     const step = () => { const job = q.shift(); if (!job) { this._sharpBusy = false; return; }
-      const [t, r, st] = job; if (r.cancel) { t.dispose(); return step(); }
-      const go = () => { if (r.cancel) { t.dispose(); return setTimeout(step, 0); } try { this.renderer.initTexture(t); } catch (e) {} r.nt = t; st(t); setTimeout(step, DEVICE.mobile ? 180 : 80); };
+      const [t, r, st] = job; if (r.cancel) { t.dispose(); shut(t); return step(); }
+      const go = () => { if (r.cancel) { t.dispose(); shut(t); return setTimeout(step, 0); } try { this.renderer.initTexture(t); shut(t); } catch (e) {} r.nt = t; st(t); setTimeout(step, DEVICE.mobile ? 180 : 80); };
       if (this.journey?.seek != null && this.state !== 'exhibit') return setTimeout(() => { q.unshift(job); step(); }, 200);   // (never while walking: only once you have stopped)
       (window.requestIdleCallback || setTimeout)(go, { timeout: 400 }); };
     setTimeout(step, 60);

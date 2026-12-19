@@ -6,6 +6,7 @@
    bankSteps() returns small build steps: the museum runs them one per frame during startup, then merges the still pieces. */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { realDeck } from './turntable-real.js';
 
 let seed = 11;
 const R = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
@@ -352,29 +353,12 @@ export function bankSteps(world, hall, HALL_H) {
       const T0 = top + .005;
       // the turntable: whichever record the visitor picks
       const tt = new THREE.Group(); tt.position.set(cx, T0, zc); tt.scale.setScalar(1.7); g.add(tt);   // a big display turntable: the record reads from the stop
-      rbox(.42, .08, .5, .015, '#4a2e1c', K.woodM, 0, .04, 0, tt);
-      cyl(.175, .175, .018, black, 0, .089, 0, 48, tt);
+      const arm = new THREE.Group(); arm.userData.dynamic = true; arm.position.set(sd * .19, .125, .2); tt.add(arm);   // (2026-12-11, his ask) the tonearm moves: it lifts off and swings out when the record changes, swings back and drops in the groove, and then the record turns
+      const deck = world.deck = realDeck(world, { tt, sd, arm, T0, wood: K.woodM.map });   // (2026-12-20) the reels' deck: see turntable-real.js
       const recG = new THREE.CircleGeometry(.158, 96); recG.rotateX(-Math.PI / 2);
       const picT = Object.fromEntries(RECORDS.map(r => [r.file, img(`assets/wall/albums/pic_${r.file}.jpg`)]));   // (2026-11-29) picture discs: the whole cover on the record's face
-      const recM = new THREE.MeshBasicMaterial({ map: picT['01'] });
+      const recM = deck.record({ map: picT['01'] });
       const disc = add(recG, recM, 0, .1, 0, tt); spin(disc, -.55, 'y');   // turning slowly enough to read the cover
-      // (2026-12-11) the light lying still on the grooves while the record turns under it: two soft streaks, so the turning reads
-      { const sh = canvasTex((c, w, h) => { c.translate(w / 2, h / 2); for (const a of [-.5, Math.PI - .5]) { c.save(); c.rotate(a);
-          const gr = c.createLinearGradient(-w * .09, 0, w * .09, 0); gr.addColorStop(0, 'rgba(255,240,220,0)'); gr.addColorStop(.5, 'rgba(255,240,220,.85)'); gr.addColorStop(1, 'rgba(255,240,220,0)');
-          c.fillStyle = gr; c.beginPath(); c.moveTo(0, 0); c.lineTo(-w * .1, -h * .5); c.lineTo(w * .1, -h * .5); c.closePath(); c.fill(); c.restore(); }
-          const rg = c.createRadialGradient(0, 0, w * .08, 0, 0, w * .5); rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(.25, 'rgba(0,0,0,0)'); c.globalCompositeOperation = 'destination-out'; c.fillStyle = rg; c.fillRect(-w / 2, -h / 2, w, h); }, 256, 256);
-        const shM = new THREE.MeshBasicMaterial({ map: sh, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false });
-        add(recG, shM, 0, .1015, 0, tt); }
-      cyl(.004, .004, .02, brass, 0, .105, 0, 8, tt);
-      cyl(.028, .032, .035, brass, sd * .19, .1, .2, 16, tt);
-      // (2026-12-11, his ask) the tonearm moves: it lifts off and swings out when the record changes, swings back and drops in the groove, and then the record turns
-      const arm = new THREE.Group(); arm.userData.dynamic = true; arm.position.set(sd * .19, .125, .2); tt.add(arm);
-      const AD = new THREE.Vector3(sd * -.04, -.01, -.22);
-      rod(new THREE.Vector3(), AD, .006, brass, arm);
-      rod(AD.clone().multiplyScalar(-.12), AD.clone().multiplyScalar(-.3), .014, K.steelM, arm);   // the counterweight
-      box(.03, .012, .05, '#202020', K.steelM, sd * -.042, -.017, -.24, arm);                      // the head, at the outer groove
-      rod(new THREE.Vector3(sd * -.03, -.012, -.255), new THREE.Vector3(sd * -.005, -.006, -.262), .0025, brass, arm);   // the finger lift
-      { const rest = new THREE.Mesh(lit(new THREE.CylinderGeometry(.006, .006, .03, 8), '#202020'), K.steelM); rest.position.set(sd * .25, .105, -.02); tt.add(rest); }   // the arm rest, off the platter
       shade('rect', 1.5, 1.7, .42, cx - sd * .05, zc);
       // (2026-12-11, his ask) the listening corner a little warm: lamp-light pools on the floor and the wall, nothing lit (a picture of warm light, so no new lights)
       { const glow = T.glow ||= canvasTex((c, w, h) => { const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, 256, 256);
@@ -433,7 +417,7 @@ export function bankSteps(world, hall, HALL_H) {
       // picking a record: the chosen sleeve stands proud, the disc swaps, the plate is rewritten, the page is told (it plays the song once one is added)
       const lift = k => sleeves.forEach((s, i) => { s.holder.position.y = ledgeY + .015 + (i === k ? .05 : 0); s.holder.position.x = lxw - sd * (i === k ? .05 : 0); });
       // (2026-12-11, his pick) a new record slides out of its sleeve and floats down onto the platter, the old one lifts off back toward its own
-      const fly = [0, 1].map(() => { const m = new THREE.Mesh(recG, new THREE.MeshBasicMaterial({ map: picT['01'], transparent: true })); m.visible = false; m.raycast = () => {}; tt.add(m); return m; });
+      const fly = [0, 1].map(() => { const m = new THREE.Mesh(recG, deck.record({ map: picT['01'] })); m.visible = false; m.raycast = () => {}; tt.add(m); return m; });
       const qFace = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-sd, 0, 0)), Q0 = new THREE.Quaternion(), qS = new THREE.Quaternion(), YA = new THREE.Vector3(0, 1, 0);
       const sleeveAt = k => { sleeves[k].m.updateMatrixWorld(true); const p = sleeves[k].m.getWorldPosition(new THREE.Vector3()); p.x -= sd * .03; tt.updateMatrixWorld(true); return tt.worldToLocal(p); };
       let anim = null; const DOWN = new THREE.Vector3(0, .1, 0);
@@ -467,6 +451,7 @@ export function bankSteps(world, hall, HALL_H) {
         setTimeout(() => { if (seq?.k === k && !seq.played) this.playing = -1; }, 300);   // the old song fades as the arm lifts
       } };
       lift(0);
+      world.tickers.push(() => deck.tick(anim ? 1 : 0)); deck.draw();   // (drawn once now, behind the loading screen, so nothing compiles later)
     },
 
     // ---------------------------------------------------------------- 5 · (2026-12-11, his picks) one bank wall on the right: the notes on the cream marble in brass frames; the ceiling lights warm

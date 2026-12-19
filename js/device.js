@@ -34,10 +34,10 @@ if (DEVICE.mobile) {
     t._full = src; t._ups = (t._ups || 0) + 1;
     const k = Math.sqrt(lim / area(src)), c = t._small || (t._small = document.createElement('canvas'));
     c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-    t.image = c; if (isC) big.add(t); else t._full = null;
+    t.image = c; if (isC) big.add(t); else { t._full = null; src.close?.(); }   /* (2026-12-20) the big original goes at once: it stayed in memory, one more per picture at every stop */
   };
   const d = Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'needsUpdate');
-  if (d && d.set) Object.defineProperty(THREE.Texture.prototype, 'needsUpdate', { configurable: true, get: d.get, set(v) { if (v === true) { try { shrink(this); } catch (e) {} } d.set.call(this, v); } });
+  if (d && d.set) Object.defineProperty(THREE.Texture.prototype, 'needsUpdate', { configurable: true, get: d.get, set(v) { if (v === true && this._freed) { if (!(this.image instanceof HTMLElement || this.image instanceof ImageBitmap)) return; this._freed = false; } if (v === true) { try { shrink(this); } catch (e) {} } d.set.call(this, v); } });
   DEVICE.freeCanvases = () => { let n = 0; for (const t of big) if (t._ups === 1 && t._full) { t._full.width = t._full.height = 0; t._full = null; n++; } big.clear(); return n; };
 }
 document.documentElement.dataset.device = DEVICE.kind;   // CSS: html[data-device=phone] ...

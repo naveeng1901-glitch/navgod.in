@@ -1,0 +1,2 @@
+/* made by tools/make_ktx2_models.py: models with a light KTX2 copy in assets/models/l/ */
+export const MODELS_L = new Set(["Chandelier_02", "GreenChair_01", "Ottoman_01", "Sofa_01", "bar_chair_round_01", "brass_pot_01", "cigarette_pack", "coffee_table_round_01", "fern_02", "grass_medium_01", "mantel_clock_01", "mid_century_lounge_chair", "outdoor_table_chair_set_01", "pachira_aquatica_01", "planter_pot_clay", "potted_plant_01", "potted_plant_02", "potted_plant_04", "side_table_01", "sofa_02", "sofa_03", "throw_pillows_01"]);
