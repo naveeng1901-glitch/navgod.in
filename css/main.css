@@ -977,7 +977,7 @@ html[data-device=phone] #map{width:110px!important}
 #map .node.here .fp-n{fill:#fff!important;stroke:var(--red)!important}
 #map .heart circle{opacity:0}
 /* (2026-12-10) coming down into the museum: no HUD until you land in the Rotunda */
-body.descending :is(#logo,#map,#where,#mood,#controls,#turn-left,#turn-right,#about-btn,#compass,#dock-contact,#work-sign,#arch-card,#guide,#cp-enter){opacity:0!important;pointer-events:none!important;transition:opacity .6s ease!important}
+body.descending :is(#logo,#map,#where,#mood,#controls,#turn-left,#turn-right,#about-btn,#compass,#dock-contact,#work-sign,#arch-card,#guide,#cp-enter){opacity:.004!important;will-change:opacity;pointer-events:none!important;transition:opacity .6s ease!important}/* (.004, not 0: unseen, but already painted, so landing does not paint the whole HUD in one 180 ms frame) */
 
 /* (2026-12-11, his ask) Hall 05's listening corner: warm lamp-light over the view while seated at the turntable */
 #warm-wash{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity 1.8s ease;

@@ -433,16 +433,19 @@ else{g.fillStyle=fill;g.fillText(ch,lx,ly)}g.restore();
 g.strokeStyle='rgba(238,229,212,.9)';g.lineWidth=Math.max(1,DPR*1.3);g.stroke(P);
 if(Math.random()<.7){g.save();g.translate(w*rr(.3,.7),rr(-.02,.04)*h);g.rotate(rr(-.35,.35));g.fillStyle='rgba(232,222,196,.72)';g.fillRect(-T*.2,-T*.06,T*.4,T*.12);g.restore()}   // tape
 return c}
-function build(){const arts=Object.values(AI).filter(i=>i.complete&&i.naturalWidth);if(arts.length<3)return false;const okF=f=>[...document.fonts].some(ff=>ff.family.replace(/"/g,"")===f&&ff.status==="loaded");if(!FONTS.every(okF)&&performance.now()<7000){FONTS.forEach(f=>document.fonts.load(`40px "${f}"`,"CENTRPI"));return false}const U=CW;S.length=0;LT.length=0;
+let BK=-1,BA=null;const small=matchMedia('(max-aspect-ratio:1/1)').matches||matchMedia('(pointer:coarse)').matches,NS=small?110:150;
+function build(){const tb=performance.now();if(BK<0){const arts=Object.values(AI).filter(i=>i.complete&&i.naturalWidth);if(arts.length<3)return false;const okF=f=>[...document.fonts].some(ff=>ff.family.replace(/"/g,"")===f&&ff.status==="loaded");if(!FONTS.every(okF)&&performance.now()<7000){FONTS.forEach(f=>document.fonts.load(`40px "${f}"`,"CENTRPI"));return false}S.length=0;LT.length=0;BA=arts;BK=0}
+const arts=BA,U=CW;
 // the mound: dense round the worm, spreading out across the lower page
-for(let k=0;k<150;k++){const im=arts[(k*7)%arts.length],sz=rr(.017,.037),w=Math.round(sz*U*rr(.85,1.3)),h=Math.round(sz*U*rr(.75,1.05)),pad=Math.round(sz*U*.3);
+for(;BK<NS;BK++){if(performance.now()-tb>7)return false;const k=BK,im=arts[(k*7)%arts.length],sz=rr(.017,.037),w=Math.round(sz*U*rr(.85,1.3)),h=Math.round(sz*U*rr(.75,1.05)),pad=Math.round(sz*U*.3);
 const xn=(k%2?1:-1)*((k*.618)%1),hx=.5+xn*.49,top=.07+.012*Math.sin(xn*9+k);
 let hy=.556-Math.pow(Math.random(),.8)*top;   // a low drift of scraps along the floor, leaving the worm room   // a pile across the floor, highest under the worm (a hollow where it lies)
-const drift=k>=136;S.push({f:scrap(im,w,h,pad,false),b:scrap(im,w,h,pad,true),hx,hy,ha:rr(-Math.PI,Math.PI),x:hx,y:hy,a:0,vx:0,vy:0,va:0,fl:0,vf:0,hit:-1,al:1,drift,fall:{t0:performance.now()+(drift?rr(1500,6000):rr(0,1700)+Math.abs(xn)*500),dur:rr(1100,1700)*(drift?2.2:1),x0:hx+rr(-.12,.12),y0:-.06-rr(0,.12),ph:rr(0,6),sw:rr(.015,.04)*(drift?1.8:1)}})}
-S.forEach(o=>{o.a=o.ha;try{const d=o.f.getContext('2d').getImageData(o.f.width>>1,o.f.height>>1,1,1).data;o.col=[d[0],d[1],d[2]]}catch(e){o.col=[200,60,40]}});S.sort((p,q)=>p.hy-q.hy);
+const drift=k>=NS-14;S.push({f:scrap(im,w,h,pad,false),b:scrap(im,w,h,pad,true),hx,hy,ha:rr(-Math.PI,Math.PI),x:hx,y:hy,a:0,vx:0,vy:0,va:0,fl:0,vf:0,hit:-1,al:1,drift,fall:{t0:(drift?rr(1500,6000):rr(0,1700)+Math.abs(xn)*500),dur:rr(1100,1700)*(drift?2.2:1),x0:hx+rr(-.12,.12),y0:-.06-rr(0,.12),ph:rr(0,6),sw:rr(.015,.04)*(drift?1.8:1)}})}
+if(BK===NS){BK++;S.forEach(o=>{o.a=o.ha;o.fall.t0+=performance.now()});S.sort((p,q)=>p.hy-q.hy);
 // the title, in two lines
-const VF=Math.min(1,(document.getElementById('st')?.clientWidth||CW)/(rm.offsetWidth||1)/.92),T=Math.min(.084,.122*VF)*U;[['CENTER',.098],['PIECE',.2]].forEach(([word,y],li)=>{const adv=Math.min(.094,.136*VF),x0=.5-(word.length-1)*adv/2;[...word].forEach((ch,i)=>{const hx=x0+i*adv+rr(-.004,.004),hy=y+rr(-.006,.006);
-LT.push({c:letter(ch,arts,T),hx,hy,ha:rr(-.075,.075),x:hx,y:hy,a:0,vx:0,vy:0,va:0,sc:1,k:li*6+i})})});LT.forEach(o=>{o.a=o.ha});return true}
+}
+const VF=Math.min(1,(document.getElementById('st')?.clientWidth||CW)/(rm.offsetWidth||1)/.92),T=Math.min(.084,.122*VF)*U;[['CENTER',.098],['PIECE',.2]].forEach(([word,y],li)=>{const adv=Math.min(.094,.136*VF),x0=.5-(word.length-1)*adv/2;[...word].forEach((ch,i)=>{if(LT.length>li*6+i||performance.now()-tb>7)return;const hx=x0+i*adv+rr(-.004,.004),hy=y+rr(-.006,.006);
+LT.push({c:letter(ch,arts,T),hx,hy,ha:rr(-.075,.075),x:hx,y:hy,a:0,vx:0,vy:0,va:0,sc:1,k:li*6+i})})});if(LT.length<11)return false;LT.forEach(o=>{o.a=o.ha});return true}
 const toRm=e=>{const r=rm.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.width]};
 const onWorm=q=>{if(!q)return false;for(let i=0;i<seg.length;i+=2){const d=Math.hypot(q[0]-seg[i].x,q[1]-seg[i].y);if(d<(i<4?.04:.024)*Math.max(1,worm.g))return true}return false};
 let pv=[0,0],pp=null,pt0=0,held=null;
@@ -452,7 +455,7 @@ const release=()=>{if(!held)return;const o=held;held=null;o.held=0;o.thrown=1;o.
 IN.addEventListener('pointerup',release);IN.addEventListener('pointercancel',release);
 // a scrap thrown onto the sleeping worm: it chomps it without waking, and the colour runs into its body
 function eat(o,now){o.thrown=0;o.al=0;o.drift=true;o.landed=0;const xn=Math.random()*2-1;o.hx=.5+xn*.49;o.hy=.556-Math.random()*.075;o.fall={t0:now+rr(1500,3500),dur:rr(2400,3600),x0:o.hx+rr(-.15,.15),y0:-.08,ph:rr(0,6),sw:rr(.03,.07)};
-worm.chew=1;clearTimeout(eat.t);eat.t=setTimeout(()=>{if(INTRO&&!window.__ngWaking)worm.chew=0},650);if(o.col){worm.pal.push(o.col);if(worm.pal.length>27)worm.pal.splice(0,3)}try{spores(seg[0].x,seg[0].y)}catch(e){}}IN.addEventListener('pointerleave',()=>{pm=null});
+worm.chew=1;clearTimeout(eat.t);eat.t=setTimeout(()=>{if(INTRO&&!window.__ngWaking)worm.chew=0},650);if(!o.col)try{const d=o.f.getContext('2d').getImageData(o.f.width>>1,o.f.height>>1,1,1).data;o.col=[d[0],d[1],d[2]]}catch(e){o.col=[200,60,40]}if(o.col){worm.pal.push(o.col);if(worm.pal.length>27)worm.pal.splice(0,3)}try{spores(seg[0].x,seg[0].y)}catch(e){}}IN.addEventListener('pointerleave',()=>{pm=null});
 function wake(){if(!INTRO||window.__ngWaking)return;window.__ngWaking=1;worm.chew=1;worm.gT=1.22;S.forEach(o=>{const dx=o.x-seg[0].x,dy=o.y-seg[0].y,d=Math.hypot(dx,dy)||1;o.vx+=dx/d*.28;o.vy+=dy/d*.28;o.va+=rr(-5,5)});LT.forEach(o=>{o.va+=rr(-3,3);o.vy-=.06});   // a yawn and a stretch
 setTimeout(()=>{window.__ngStir=0;$('enter').click();window.__ngWaking=0;worm.chew=0;worm.gT=1},780)}
 IN.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const q=toRm(e);pm=q;pp=q;pt0=performance.now();pv=[0,0];if(onWorm(q)){wake();return}const o=hitScrap(q);if(o){held=o;o.held=1;o.gx=o.x-q[0];o.gy=o.y-q[1];o.fl=0;o.vf=0;try{IN.setPointerCapture(e.pointerId)}catch(_){}IN.style.cursor='grabbing';return}RP.push({x:q[0],y:q[1],t:performance.now(),id:Math.random()})});
@@ -631,7 +634,7 @@ function paint(){const i=typeof cur==='number'?cur:0;
   SIGN.innerHTML=`<b>${num(i)}</b>${name(i)}`;
   pv.querySelector('.nl').textContent=name((i+4)%5);nx.querySelector('.nl').textContent=name((i+1)%5);
   pv.setAttribute('aria-label','Back to '+name((i+4)%5));nx.setAttribute('aria-label','Next: '+name((i+1)%5));
-  if(!document.body.classList.contains('intro')&&!seen.has(i)){{seen.add(i);const t=i===0?'Click any piece to look closer · Next walks to the next room':LINES[i];if(!t)return;setTimeout(()=>{if(cur===i)guide(t)},900)}}}
+  if(!document.body.classList.contains('intro')&&!seen.has(i)){{seen.add(i);const up=matchMedia('(max-aspect-ratio:1/1)').matches,tc=matchMedia('(pointer:coarse)').matches||up,t=up?(i===1?'Swipe to look around. Tap a piece to look closer.':i===0?'Swipe to look around. Tap the arrow to walk on.':LINES[i]):i===0?(tc?'Tap any piece to look closer · Next walks to the next room':'Click any piece to look closer · Next walks to the next room'):LINES[i];if(!t)return;setTimeout(()=>{if(cur===i)guide(t)},900)}}}
 new MutationObserver(paint).observe($$('cap'),{childList:true,characterData:true,subtree:true});
 new MutationObserver(()=>{document.body.classList.toggle('cp-busy',!!busy);if(!document.body.classList.contains('intro'))paint()}).observe(document.body,{attributes:true,attributeFilter:['class']});
 setInterval(()=>document.body.classList.toggle('cp-busy',!!busy&&!document.body.classList.contains('intro')),200);
@@ -661,14 +664,51 @@ AG.addEventListener('click',stop,true);                                       //
 new MutationObserver(()=>{if(tk&&typeof cur==='number'&&cur!==room)stop()}).observe($$('cap'),{childList:true,characterData:true,subtree:true});   // walked to another room
 })();
 </script>
+<style>
+/* (2026-12-20, his note: on a phone some artworks stayed hidden) upright screens: the room is wider than the screen, so you swipe to look around it,
+   the view glides once along the whole wall when you arrive, and every piece of the room also sits in a row under it */
+#cp-row{position:fixed;z-index:6;left:0;right:0;display:none;justify-content:center;align-items:flex-end;gap:10px;margin:0;padding:0 12px;box-sizing:border-box;transition:opacity .5s}
+#cp-row button{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent;position:relative;display:block;height:var(--h,56px);line-height:0;transition:opacity .5s,transform .25s}
+#cp-row button::before{content:"";position:absolute;inset:-8px -5px}
+#cp-row img{height:100%;width:auto;max-width:calc((100vw - 64px)/5);object-fit:cover;border-radius:2px;opacity:.55;transition:opacity .35s,box-shadow .35s}
+#cp-row .in img{opacity:1;box-shadow:0 0 0 1.5px #efe6d6}
+#cp-row button:active{transform:scale(.96)}#cp-row button:focus-visible img{box-shadow:0 0 0 3px #e0432f}
+#cp-row .eaten{opacity:0;pointer-events:none}
+body.intro #cp-row,body.cp-busy #cp-row{opacity:0;pointer-events:none}
+@media (max-aspect-ratio:1/1){#pv,#nx{top:var(--ay,50%)!important}#cp-row.on{display:flex}#rm{touch-action:none}body.cp-row #cp-guide{bottom:max(12px,env(safe-area-inset-bottom))}}
+</style>
+<div id=cp-row role=group aria-label="Pieces in this room"></div>
 <script>
-(()=>{const rm=document.getElementById('rm'),st=document.getElementById('st');if(!rm||!st)return;let x=0,last=0;
-function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000||0);last=now;
-  const rw=rm.offsetWidth,vw=st.clientWidth,room=(rw-vw)/2;if(room<=1){if(x){x=0;rm.style.transform=''}return}
-  let fx=.5;try{const h=seg&&seg[0];if(h&&isFinite(h.x))fx=h.x}catch(e){}
-  if(document.getElementById('wv')&&getComputedStyle(document.getElementById('wv')).opacity>.3)fx=.5;   // the woven piece: centred
-  const want=Math.max(-room,Math.min(room,(.5-fx)*rw));x+=(want-x)*Math.min(1,dt*2.2);
-  rm.style.transform=`translateX(${x.toFixed(1)}px)`}
-requestAnimationFrame(tick);addEventListener('resize',()=>{try{fit()}catch(e){}})})();
+(()=>{const rm=document.getElementById('rm'),st=document.getElementById('st'),row=document.getElementById('cp-row');if(!rm||!st)return;
+document.body.append(document.getElementById('dots'));   // (the dots stay put while the room moves)
+let x=0,last=0,rw=0,vw=0,vh=0,room=0,free=0,vel=0,drag=null,tour=null,shown=-1,it=[],k0=-1;
+const E=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2,lim=v=>Math.max(-room,Math.min(room,v));
+function size(){rw=rm.offsetWidth;vw=st.clientWidth;vh=st.clientHeight;room=Math.max(0,(rw-vw)/2);if(room<=1){room=0;x=0;rm.style.transform=''}
+  const bot=vh/2+rm.offsetHeight/2,gap=vh-bot,h=Math.max(38,Math.min(84,gap-58));row.style.setProperty('--h',h+'px');row.style.top=Math.min(bot+14,vh-h-16)+'px';document.documentElement.style.setProperty('--ay',room?(bot-40)+'px':'50%')}   // (the arrows stand on the floor of the room, never on an artwork)
+function list(){const R=HS[cur+1]||[];row.classList.toggle('on',!!R.length);document.body.classList.toggle('cp-row',!!R.length&&room>0);row.textContent='';
+  it=[...R].map(([n,p])=>({n,x0:Math.min(...p.map(q=>q[0]))/100,x1:Math.max(...p.map(q=>q[0]))/100})).sort((a,b)=>a.x0-b.x0);
+  for(const o of it){const b=document.createElement('button'),i=new Image();b.type='button';b.setAttribute('aria-label','Look closer at '+((LB[o.n]||[''])[0]||'this piece'));i.alt='';i.src=A[o.n];b.append(i);
+    b.onclick=()=>{if(busy)return;tour=null;const go=lim((.5-(o.x0+o.x1)/2)*rw);tour=room?{t0:performance.now(),p:[[0,x],[520,go]]}:null;setTimeout(()=>{if(!busy)showArt(o.n)},room?430:0)};row.append(b);o.b=b}}
+function arrive(){list();free=0;vel=0;tour=room&&cur!==4&&cur!==0&&!document.body.classList.contains('intro')?{t0:performance.now()+500,p:[[0,x],[1100,room],[1500,room],[6200,-room],[6600,-room],[8000,0]]}:null;if(!tour)free=0}
+// swipe: the room follows the finger, and glides on a little
+rm.addEventListener('pointerdown',e=>{if(!room||busy)return;tour=null;vel=0;drag={id:e.pointerId,x:e.clientX,at:x,t:performance.now(),lx:e.clientX,on:false}});
+addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const d=e.clientX-drag.x;if(!drag.on&&Math.abs(d)<7)return;if(!drag.on){drag.on=true;drag.x=e.clientX;drag.lx=e.clientX;return}
+  const n=performance.now(),dt=Math.max(8,n-drag.t);vel=vel*.6+(e.clientX-drag.lx)/dt*1000*.4;drag.lx=e.clientX;drag.t=n;free=lim(drag.at+(e.clientX-drag.x)*1.35)});
+let mute=0;const up=e=>{if(!drag||e.pointerId!==drag.id)return;if(drag.on){mute=performance.now()+350;if(performance.now()-drag.t>90)vel=0}else vel=0;drag=null};addEventListener('pointerup',up);addEventListener('pointercancel',up);
+addEventListener('click',e=>{if(performance.now()<mute&&rm.contains(e.target)){e.stopPropagation();e.preventDefault()}},true);   // (the end of a swipe is not a tap on a piece)
+function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000||0);last=now;if(window.__ngPaused)return;
+  const st8=cur+(document.body.classList.contains('intro')?10:0);if(st8!==shown){shown=st8;size();arrive()}
+  if(!room)return;
+  let want=free,sp=drag?22:9;
+  if(busy&&cur!==4){tour=null;vel=0;let fx=.5;const h=seg&&seg[0];if(h&&isFinite(h.x))fx=h.x;want=lim((.5-fx)*rw);free=want;sp=3.2;if(cur===0)want=free=0}   // the worm is at work: the view goes with it
+  else if(cur===4||cur===0&&document.body.classList.contains('intro')){want=0;free=0;sp=2.4}
+  else if(tour){const t=now-tour.t0,P=tour.p;let k=P.length-1;while(k>0&&t<P[k][0])k--;if(k>=P.length-1){want=free=P[k][1];if(t>P[k][0]+400)tour=null}else{const a=P[k],b=P[k+1];want=free=a[1]+(b[1]-a[1])*E(Math.max(0,Math.min(1,(t-a[0])/(b[0]-a[0]))))}}
+  else if(!drag&&Math.abs(vel)>4){free=lim(free+vel*dt*1.35);vel*=Math.exp(-dt*3.4);want=free}
+  const nx=x+(want-x)*(1-Math.exp(-dt*sp));if(Math.abs(nx-x)>.02){x=nx;rm.style.transform=`translate3d(${x.toFixed(1)}px,0,0)`}
+  const key=Math.round(x/6);if(key!==k0){k0=key;const L=(vw-rw)/2+x;for(const o of it){const a=L+o.x0*rw,b=L+o.x1*rw,v=(Math.min(vw,b)-Math.max(0,a))/(b-a);o.b.classList.toggle('in',v>.6)}}}
+requestAnimationFrame(tick);addEventListener('resize',()=>{size();list();k0=-1;free=lim(free);x=lim(x)});
+// a piece the worm has eaten leaves the row too
+const eo=eatOne;eatOne=function(a,D){const o=it.find(q=>q.n===a.n);if(o)o.b.classList.add('eaten');return eo(a,D)};
+})();
 </script>
 </body></html>

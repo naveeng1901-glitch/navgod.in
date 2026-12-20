@@ -291,8 +291,16 @@ export class Museum {
     const rt = new THREE.WebGLRenderTarget(innerWidth * this.pr, innerHeight * this.pr, { type: THREE.HalfFloatType, samples: this.Q.msaa });
     this.composer = new EffectComposer(r, rt);
     if (DEVICE.mobile) { const b = this.composer.renderTarget1; b.samples = 0; b.depthBuffer = false; }   // (2026-12-20) phones/tablets: the museum is always drawn into the second buffer; the first only takes the finished picture, so it needs no multisampling and no depth (a third of the screen memory)
-    { const rp = new RenderPass(this.scene, this.camera), draw = rp.render.bind(rp), cut = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 7.7)];
-      rp.render = (...a) => { const r = a[0]; cut[0].constant = topCutY(this.camera.position.y); r.clippingPlanes = this.nearCut && !DEVICE.mobile ? cut : [];   /* (its height follows the camera: same shaders, only the number changes) */ try { draw(...a); }   /* (phones/tablets: no cut, it needs a second version of every shader) */ finally { r.clippingPlanes = []; } };   // from above: a level cut at the ceiling (the old near-plane trick tilted with the camera and sliced the eye)
+    /* (2026-12-20) from above, the museum is cut level at the ceilings by laying the camera's near plane flat (an oblique near plane):
+       the same picture as the old clipping plane, which needed a second version of every shader and froze the first Enter ~6 s on laptops */
+    { const rp = new RenderPass(this.scene, this.camera), draw = rp.render.bind(rp), P = new THREE.Plane(), C = new THREE.Vector4(), Q = new THREE.Vector4(), keep = new THREE.Matrix4(), cam = this.camera;
+      rp.render = (...a) => {
+        const y = topCutY(cam.position.y); if (!this.nearCut || cam.position.y < y + .05) return draw(...a);
+        cam.updateMatrixWorld(); P.normal.set(0, -1, 0); P.constant = y; P.applyMatrix4(cam.matrixWorldInverse);
+        const M = cam.projectionMatrix, e = M.elements; keep.copy(M); C.set(P.normal.x, P.normal.y, P.normal.z, P.constant);
+        Q.set((Math.sign(C.x) + e[8]) / e[0], (Math.sign(C.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); C.multiplyScalar(2 / C.dot(Q));
+        e[2] = C.x; e[6] = C.y; e[10] = C.z + 1; e[14] = C.w;
+        try { draw(...a); } finally { M.copy(keep); } };
       this.composer.addPass(rp); }
     // safety net: one invalid pixel (NaN/Inf) would otherwise be smeared over the whole screen by the bloom
     this.composer.addPass(this.nanPass = new ShaderPass({
@@ -367,14 +375,14 @@ export class Museum {
       const bmp = bmp0 ? { load: retrying(bmp0.load.bind(bmp0)) } : null;
       this.loader.load = (url, onLoad, onProg, onErr) => {
         const kp = this.ktx2 && ktxPath(url), useK = kp && KTX.has(kp) && !(!DEVICE.mobile && /runway\/backdrop/.test(url));   // (the 9 m Meghalaya wall: its original picture on laptops, the compressed copy read soft that big)
-        const isFirst = hallRank(url) === 0 || /hall01[/]|[/]packaging|trials[/]/.test(url), hold = this._gate && !this.entryReady && !this.allReady && !isFirst && !/bake_(rot|cp)_|centerpiece/.test(url);
+        const isFirst = hallRank(url) === 0 || /hall01[/]|[/]packaging|trials[/]/.test(url), hold = this._gate && !this.entryReady && !this.allReady && !isFirst && !/bake_(rot|cp)_|centerpiece|topview/.test(url);
         if (useK && this._gate && !hold) {   // (after the gate: straight away, as the picture would have been)
           const t = new THREE.Texture();
           this.ktx2.load(ktxUrl(kp), ct => { adoptKTX(t, ct); artSrc(t, url); onLoad && onLoad(t); this.idleUpload(t); }, onProg,
             () => real(url, tt => { t.image = tt.image; t.needsUpdate = true; onLoad && onLoad(t); this.idleUpload(t); }, onProg, onErr));
           return t;
         }
-        if ((this._gate && !hold) || /bake_(rot|cp)_|centerpiece/.test(url)) return real(url, onLoad, onProg, onErr);
+        if ((this._gate && !hold) || /bake_(rot|cp)_|centerpiece|topview/.test(url)) return real(url, onLoad, onProg, onErr);
         const t = new THREE.Texture(), first = hallRank(url) === 0 || /hall01[/]|[/]packaging|trials[/]/.test(url), pri = first ? -1 : hallRank(url); this.prepAdd(); if (first) this._firstLeft = (this._firstLeft || 0) + 1; let counted = false; if (DEVICE.mobile && mob(url) !== url) t.userData.fullSrc = url; /* (phones: a lighter copy now, the full one when you stand at it) */ const tick = () => { if (!counted) { counted = true; this.prepTick(); if (first) { this._firstLeft--; this.checkEntry?.(); } } };
         const pic = bmp ? () => { t.flipY = false; bmp.load(url, img => { t.image = img; t.needsUpdate = true; onLoad && onLoad(t); this.idleUpload(t); tick(); }, onProg, e => { tick(); onErr && onErr(e); }); }   // decoded off the main thread
           : () => real(url, tt => { t.image = tt.image; t.needsUpdate = true; onLoad && onLoad(t); this.idleUpload(t); tick(); }, onProg, e => { tick(); onErr && onErr(e); });
@@ -393,6 +401,7 @@ export class Museum {
         const next = () => (this.allReady || this.entered) ? (window.requestIdleCallback || setTimeout)(step, { timeout: 150 }) : setTimeout(step, this._upFast ? 8 : 30);   // (_upFast: the last stretch, when nothing else is building, the rest goes up in longer bursts)
         const step = dl => {
           const t0 = performance.now(); let k = 0;
+          if (this._descending) { setTimeout(step, 200); return; }   // (2026-12-20: not while you come down)
           { const J = this.journey, mv = this.entered && J && (J.seek != null || Math.abs(J.v || 0) > .05 || this._descending);   // (2026-12-10) inside, pictures go up while you stand, not mid-walk (up to 3 s of walking, then one at a time)
             if (mv) { this._mvT ||= t0; if (t0 - this._mvT < 3000) { setTimeout(step, 200); return; } } else this._mvT = 0; }
           while (up.length && (k === 0 || ((this.allReady || this.entered) ? (dl && dl.timeRemaining && dl.timeRemaining() > 6) : performance.now() - t0 < (this._upFast ? 40 : 12)))) { const x = up.shift(); try { if (!onGPU(x)) this.renderer.initTexture(x); } catch (e) {} this.prepTick(); k++; }
@@ -1474,7 +1483,7 @@ export class Museum {
       if (!card) continue;
       card.onBeforeRender = () => { if (!st.pending && !st.active && Z.n !== st.issued) { gl.beginQuery(T, st.q); st.active = true; st.issued = Z.n; } };
       card.onAfterRender = () => { if (st.active) { gl.endQuery(T); st.active = false; st.pending = true; } };
-      Z.seen.add(card); r.card = card;
+      card.userData.noGate = true; Z.seen.add(card); r.card = card;
     }
     Z.occ = gl;
   }
@@ -1590,6 +1599,7 @@ export class Museum {
         const bs = o.geometry.boundingSphere; sph.copy(bs).applyMatrix4(o.matrixWorld);
         let out = false; for (let k = 0; k < 4 && !out; k++) if (pl[k].distanceToPoint(sph.center) < -sph.radius) out = true;
         if (!out) { const px = sph.radius * fpx / Math.max(.1, sph.center.distanceTo(cp)); if (px < (o.layers.mask === 2 ? 7 : 5)) out = true; }   /* (another room's things, seen through two arches: under ~5 px they aren't missed, and they cost a draw each) */   // smaller than a pixel (with a margin: it blinked as the camera swayed across the line)
+        if (o.layers.mask === 4) continue;   // (still behind the gate)
         if (out) { keep.add(o); if (o.layers.mask !== 2) { o.layers.mask = 2; Z.culled.add(o); } }
       }
     }
@@ -2896,35 +2906,12 @@ export class Museum {
     const r = this.renderer, rt = new THREE.WebGLRenderTarget(320, 180, { type: THREE.HalfFloatType }), cam = this.camera.clone();
     const ceil = this.ceilings.map(c => c.visible);
     const draw = () => { const prev = r.getRenderTarget(); r.shadowMap.needsUpdate = true; r.setRenderTarget(rt); r.render(this.scene, cam); r.setRenderTarget(prev); };   // shadows too (the Blender hall's spots)
-    if (part !== 'rest' && !DEVICE.mobile) {
-      // the way in: coming down through the ceiling the museum is drawn with a level cut, a variant of every material of its own;
-      // prepare that variant for EVERYTHING (not just what a camera happens to see), then draw the descent once
-      this.prepAdd(4);
-      // compiled IN PARALLEL (compileAsync): three.js compiles with the clipping state of the last draw, so one empty draw with the cut switches it on.
-      // (drawing everything with the cut compiled them one by one: ~7 s on a laptop, far more on a phone)
-      try {
-        const shown = []; this.scene.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine) && !o.visible) { shown.push(o); o.visible = true; } });
-        const prev = r.getRenderTarget(); let job = null;
-        r.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 7.7)]; r.setRenderTarget(rt);
-        r.render(this._emptyScene || (this._emptyScene = new THREE.Scene()), cam);   // (sets the cut as the clipping state)
-        cam.position.set(0, 16, .01); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
-        try { job = r.compileAsync ? r.compileAsync(this.scene, cam) : null; } catch (e) {}
-        r.setRenderTarget(prev); r.clippingPlanes = []; shown.forEach(o => (o.visible = false));
-        if (job) await Promise.race([job, new Promise(res => setTimeout(res, 20000))]).catch(() => {});
-      } catch (e) { r.clippingPlanes = []; }
-      this.prepTick();
-      for (const y of [16, 11, 6]) {
-        try { r.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 7.7)]; cam.position.set(0, y, .01); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); draw(); } catch (e) {} finally { r.clippingPlanes = []; }
-        this.prepTick(); await new Promise(res => setTimeout(res, 40));
-      }
-      this.mark('descent');
-    }
     if (part === 'rest') {
       // no drawing now the visitor may be inside: a draw makes the driver finish every compile and upload on the spot (3-5 s freezes, measured).
       // Each room's shaders are compiled IN PARALLEL and awaited (nothing blocks), in walking order; its pictures go to the GPU in idle moments (idleUpload).
       const rooms = [...Object.values(this.halls || {}).sort((a, b) => a.def.k - b.def.k).map(h => h.group), this.backroom?.group, this.desk?.group, this.castle].filter(Boolean);
       this.prepAdd(rooms.length - mine.length);
-      for (let k = 0; k < 200 && this.nearCut; k++) await new Promise(res => setTimeout(res, 100));   // (not during the descent: that is the cut variant)
+      await this.landed();   // (never during the descent)
       for (const g of rooms) { await this.compileQuiet(g); this.prepTick(); await new Promise(res => setTimeout(res, 60)); }
       // (2026-12-01) compiling can't make the shadow-pass shaders: one small draw of After Hours with its shadows, still behind the loader (arriving built them: a 230 ms frame on the low tier)
       if (!this.entered && r.shadowMap.enabled) try {
@@ -2963,7 +2950,7 @@ export class Museum {
     this.ktx2.load(ktxUrl(this._rotShellP), async ct => { await this.whenStill(); adoptKTX(t, ct); t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); try { this.renderer.initTexture(t); } catch (e) {} }, undefined, () => {});
   }
   whenStill() {   // (2026-12-10) before Enter: at once. Inside: wait until the visitor has stood still at a stop for 1.5 s, not in the descent
-    return new Promise(res => { const chk = () => { if (!this.entered) return res(); const J = this.journey; if (!this._descending && J && J.seek == null && Math.abs(J.v || 0) < .05 && performance.now() - (this._still || 0) > 1500) res(); else setTimeout(chk, 300); }; chk(); });
+    return new Promise(res => { const chk = () => { if (!this.entered && !this._descending) return res(); const J = this.journey; if (!this._descending && J && J.seek == null && Math.abs(J.v || 0) < .05 && performance.now() - (this._still || 0) > 1500) res(); else setTimeout(chk, 300); }; chk(); });
   }
   afterEntry() { return new Promise(res => (this.entryReady || this.allReady) ? res() : (this._afterEntry ||= []).push(res)); }
   checkEntry() {   // (2026-11-29, his call: under 15 s anywhere) Enter lights once the Rotunda and Hall 01 are complete: their light, their pictures, their packages compiled. The later halls finish behind, long before anyone can walk there
@@ -3051,12 +3038,12 @@ export class Museum {
     const leather = new THREE.MeshStandardMaterial({ color: '#2b5341', roughness: .48, metalness: 0, envMap: this.caseEnv, envMapIntensity: 1 });
     const brass = new THREE.MeshStandardMaterial({ color: '#c9a35a', roughness: .3, metalness: 1, envMap: this.caseEnv, envMapIntensity: 1.2 });
     const RB = 6.4, half = .3;   // (2026-11-29, his ask: closer to CenterPiece, and a real lounge bench: ~3.8 m long)
-    const btnG = new THREE.SphereGeometry(.014, 10, 6), btnPos = [];
+    const btnG = new THREE.SphereGeometry(.014, 10, 6), btnPos = [], geos = [];
     for (let k = 0; k < 3; k++) {
       const a = (k * 2 + 1) * Math.PI / 3;   // (with the half-arch offset below and the shape pointing to -z, the three benches land at 30°, 150° and 270°: between arches, which sit at k·60°)
       const mid = a + Math.PI / 6, b = new THREE.Group(); b.rotation.y = mid; g.add(b);
-      const ext = (shape, depth, bevel, m, y) => { const ge = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 64 });
-        ge.rotateX(-Math.PI / 2); const o = new THREE.Mesh(ge, m); o.position.y = y; b.add(o); return o; };
+      let gi = 0; const ext = (shape, depth, bevel, m, y) => { let ge = geos[gi]; if (!ge) { ge = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 24 }); ge.rotateX(-Math.PI / 2); geos[gi] = ge; } gi++;   // (2026-12-20: the three benches are the same shape: made once)
+        const o = new THREE.Mesh(ge, m); o.position.y = y; b.add(o); return o; };
       const A0 = Math.PI / 2 - half, A1 = Math.PI / 2 + half;
       ext(sector(RB - .3, RB + .36, A0 + .01, A1 - .01), .07, .012, wood, .3);               // the oak frame
       ext(sector(RB - .33, RB + .2, A0 + .004, A1 - .004), .1, .05, leather, .4);            // the seat: deep buttoned leather
@@ -3108,14 +3095,57 @@ export class Museum {
       if (m.map || !(m.isMeshBasicMaterial || m.isMeshStandardMaterial || m.isSpriteMaterial || m.isMeshLambertMaterial)) continue;
       m.map = W; m.needsUpdate = true; } });
   }
-  async compileQuiet(root) {   // one room's shaders, compiled in parallel without showing anything (a hidden room is shown only for the instant the list is made)
+  async landed() { while (this._descending) await new Promise(r => setTimeout(r, 200)); }
+  /* (2026-12-20) nothing new is ever drawn cold. Things that reach the museum late (benches, track lights, the castle, the lounge) used to compile their
+     shaders in the frame they first came into view: ~1.5 s each on a first visit, 6 s in all at Enter. Now every object goes through this gate: its shader
+     compiles beside the picture, its first draw (buffers, upload) is done off screen, a few at a time, and only then does it show. At most `ms` a frame. */
+  gateStep(ms) {
+    const r = this.renderer, t0 = performance.now(), G = this._gateQ ||= { seen: new WeakSet(), pend: [], wait: [], warm: [], n: 0, f: 0 };
+    if (!this.caseEnv) return;
+    if (++G.f % (this._descending && !this._cover ? 30 : this._restDone ? 8 : 1) === 0) this.scene.traverse(o => { if (!o.material || o.isLight || G.seen.has(o)) return; G.seen.add(o); if (o.userData.noGate || o.layers.mask !== 1) return; if (!this.paused) o.layers.mask = 4; G.pend.push(o); });
+    if (!G.pend.length && !G.wait.length && !G.warm.length) return;
+    const show = o => { if (o.layers.mask === 4) o.layers.mask = 1; }, late = () => performance.now() - t0 > ms, prev = r.getRenderTarget();
+    while (G.pend.length && !late()) {
+      const L = G.pend.splice(0, 16); L.forEach(o => this.normalizeMaterials({ traverse: f => f(o) }));
+      try { r.setRenderTarget(this.composer.renderTarget1); r.compile({ traverse: f => L.forEach(f), traverseVisible() {} }, this.camera, this.scene); G.wait.push(...L); } catch (e) { L.forEach(show); }
+      if (r.shadowMap.enabled) {   // and the shadow pass's own small shaders (one was built on arriving in After Hours: up to 0.8 s)
+        const sides = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }, D = [];
+        for (const o of L) if (o.isMesh && o.castShadow && !o.isSkinnedMesh && !o.customDepthMaterial) for (const m of [].concat(o.material)) {
+          const k = [!!o.isInstancedMesh, !!o.instanceColor, !!m.map, m.map?.channel, !!m.alphaMap, m.alphaTest > 0, m.side].join(); if ((G.depth ||= new Set()).has(k)) continue; G.depth.add(k);
+          const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaMap: m.alphaMap, alphaTest: m.alphaTest, side: m.shadowSide ?? sides[m.side] }); (G.keep ||= []).push(dm);
+          const d = o.isInstancedMesh ? new THREE.InstancedMesh(o.geometry, dm, 1) : new THREE.Mesh(o.geometry, dm); if (o.instanceColor) d.instanceColor = o.instanceColor; D.push(d); }
+        if (D.length) try { r.compile({ traverse: f => D.forEach(f), traverseVisible() {} }, this.camera, this.scene); } catch (e) {}
+      }
+    }
+    for (let k = Math.min(60, G.wait.length); k-- > 0 && !late();) {
+      const o = G.wait.shift(); let ok = true;
+      for (const m of [].concat(o.material)) { const P = r.properties.get(m).programs; if (P) for (const p of P.values()) if (p.isReady && !p.isReady()) ok = false; }
+      if (!ok) { G.wait.push(o); continue; }
+      let vis = true; for (let p = o; p; p = p.parent) if (!p.visible) { vis = false; break; }
+      if (vis) G.warm.push(o); else show(o);
+    }
+    if (G.warm.length && !late()) {
+      G.rt ||= new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }); if (!G.cam) { G.cam = this.camera.clone(); G.cam.layers.set(30); }
+      for (const l of this._allLights ||= (() => { const a = []; this.scene.traverse(o => { if (o.isLight) a.push(o); }); return a; })()) l.layers.enable(30);
+      const cold = t => t && t.isTexture && t.version && r.properties.get(t).__version !== t.version, sh = r.shadowMap.needsUpdate; r.shadowMap.needsUpdate = false; r.setRenderTarget(G.rt);
+      for (let pics = 0; G.warm.length && !pics && !late();) {
+        const L = []; while (G.warm.length && L.length < 5 && !pics) { const o = G.warm.shift(); if ([].concat(o.material).some(m => cold(m.map))) pics++; L.push(o); }   // (one new picture a frame)
+        const fc = L.map(o => o.frustumCulled); L.forEach(o => { o.frustumCulled = false; o.layers.enable(30); });
+        try { r.render(this.scene, G.cam); } catch (e) {}
+        L.forEach((o, i) => { o.frustumCulled = fc[i]; o.layers.disable(30); show(o); }); G.n += L.length;
+      }
+      r.shadowMap.needsUpdate = sh;
+    }
+    r.setRenderTarget(prev);
+  }
+  async compileQuiet(root) { await this.landed();   // one room's shaders, compiled in parallel without showing anything (a hidden room is shown only for the instant the list is made)
     const r = this.renderer; if (!r.compileAsync || !root) return; this.normalizeMaterials(root);
     const shown = []; for (let p = root; p; p = p.parent) if (!p.visible) { shown.push(p); p.visible = true; }
     const prev = r.getRenderTarget(); let job = null;
     try { r.setRenderTarget(this.composer.renderTarget1); job = r.compileAsync(root, this.camera, this.scene); } catch (e) {} finally { r.setRenderTarget(prev); shown.forEach(p => (p.visible = false)); }
     if (job) await Promise.race([job, new Promise(res => setTimeout(res, 15000))]).catch(() => {});
   }
-  async compileOnly(objs) {
+  async compileOnly(objs) { await this.landed();
     for (const o of objs) this.normalizeMaterials(o);
     if (this.entered) { for (const o of objs) await this.compileQuiet(o); return; }   // the visitor is inside: never switch the culling off
     this.zonesShowAll(6000);   // prepare these objects' shaders off the main thread, lit as the museum lights them
@@ -3506,8 +3536,8 @@ export class Museum {
         this._firstDone = true; this._firstResolve(); this.checkEntry();   // (2026-12-10, his call: the loader in 12-14 s, never over 20 s on a slow line) Hall 01 complete: Enter may light; the rest keeps coming in behind   // just the new packages' shaders, in parallel
         if (this.slowNet) this.afterEntry().then(() => this.fillDesk()).then(() => this.compileOnly([this.castle, ...(this.castleBase || [])].filter(Boolean))).catch(() => {}); else { await this.whenStill(); await this.fillDesk(); }   // (a slow line: the castle and the lounge's things just after Enter)
         this.mark('desk'); this.prepTick();
-        await this.compileOnly([this.rotundaBenches(), ...this.ceilingTracks()]); this.mark('benches');   // (2026-11-29) curved leather benches between the Rotunda's arches
-        this.mergeExtras();   // the Rotunda's halo, the castle and the back room's still props: one mesh per finish (~200 fewer draws), before anything is compiled or rehearsed
+        await this.whenStill(); await this.compileOnly([this.rotundaBenches(), ...this.ceilingTracks()]); this.mark('benches');   // (2026-11-29) curved leather benches between the Rotunda's arches
+        await this.whenStill(); this.mergeExtras();   // the Rotunda's halo, the castle and the back room's still props: one mesh per finish (~200 fewer draws), before anything is compiled or rehearsed
         { const its = this.desk?.items || []; its.forEach(it => { it.mesh.visible = true; if (it.ghost) it.ghost.visible = true; });   // the desk's things show as ghosts until you've seen their hall: prepare the solid ones too (they froze the room ~1.5 s on arrival)
           await this.compileOnly([this.desk?.group, this.castle, ...(this.castleBase || [])].filter(Boolean)); this.desk?.setVisited(this.visited); }
         this.prepTick();   // the Blender hall too
@@ -4152,6 +4182,8 @@ export class Museum {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
     m.rotation.x = -Math.PI / 2; m.position.y = .02; m.renderOrder = 9999; m.frustumCulled = false; m.visible = false; m.name = 'topPic';
     this.scene.add(m); this.topPic = m;
+    const S = this.picScene = new THREE.Scene(); S.background = this.scene.background; const c = m.clone(); c.material = m.material.clone(); c.material.opacity = 1; c.visible = true; S.add(c); S.matrixAutoUpdate = false;
+    this.renderer.compile(S, this.camera);
   }
   async introFromMap(ringPx, plan) {
     document.body.classList.add('descending');   // (2026-12-10, his call) the map, arrows and the rest of the HUD wait until you have landed
@@ -4170,9 +4202,13 @@ export class Museum {
     if (this.roomEye) this.roomEye.nextBlink = TIME.value + 9;   // no blink during the handover
     this.setCam(new THREE.Vector3(0, h0, .001), new THREE.Vector3(0, 0, 0), true);
     this._nearCut = h0 > WALL_H ? Math.max(.1, h0 - topCutY(h0) - .1) : 0;   // (the ceiling cut from the first frame of the hold)
-    const TP = this.topPic;
+    const TP = this.topPic, lowG = DEVICE.mobile || this.gpu.tier === 'low', top = lowG ? 26 : 40, bot = lowG ? 12 : 16;   // (2026-12-20: on lighter devices the picture hands over lower down, when fewer halls are in view)
+    if (plan && TP) this._cover = 'paper';
     if (plan && TP) { await (plan.held || new Promise(r => setTimeout(r, 700)));
-      TP.visible = true; TP.material.opacity = 1;            // the same picture, now lying in the museum: the paper one dissolves onto it
+      for (let k = 0; k < 60 && (this._gateQ?.pend.length || this._gateQ?.wait.length || this._gateQ?.warm.length); k++) await new Promise(r => setTimeout(r, 25));   // (at most 1.5 s more: everything through the gate)
+      try { this.composer.render(); } catch (e) {}   // (the whole museum once, under the still paper: its first full frame is the heavy one)
+      const there = !!TP.material.map?.image;   // (the picture has arrived; if not, the museum itself is shown)
+      TP.visible = there; TP.material.opacity = 1; this._cover = there ? 'pic' : null; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));           // the same picture, now lying in the museum: the paper one dissolves onto it
       await plan.dissolve(1100); }
     else if (plan) { await (plan.held || new Promise(r => setTimeout(r, 700))); await plan.dissolve(2600); }   // the paper goes, then the lines: the museum is there beneath them
     else await new Promise(r => setTimeout(r, ringPx ? 3800 : 900));
@@ -4185,10 +4221,10 @@ export class Museum {
       if (pos.y < WALL_H - .3) { this.ceilings.forEach(c => (c.visible = true)); this.nearCut = false; if (this.lightShaft) this.lightShaft.visible = true; }
       this._nearCut = pos.y > WALL_H - .3 ? Math.max(.1, (pos.y - topCutY(pos.y)) * Math.abs(look.clone().sub(pos).normalize().y) - .1) : 0;   // (2026-11-30) the ceiling cut done by the camera's near plane: every device, no second shader set (phones saw the white ceiling ring)
       this.fog.density = lerp(fog0, this.baseFog, e);
-      if (TP?.visible) { const k = clamp((pos.y - 16) / 24, 0, 1); TP.material.opacity = k * k * (3 - 2 * k); if (k <= 0) TP.visible = false; }   // the picture fades into the real rooms between 40 m and 16 m
+      if (TP?.visible) { const k = clamp((pos.y - bot) / (top - bot), 0, 1); if (k < 1) this._cover = null; TP.material.opacity = k * k * (3 - 2 * k); if (k <= 0) TP.visible = false; }   // the picture fades into the real rooms between 40 m and 16 m
       this.setCam(pos, look);
     });
-    if (TP) TP.visible = false;
+    if (TP) TP.visible = false; this._cover = null;
     this.ceilings.forEach(c => (c.visible = true)); if (this.lightShaft) this.lightShaft.visible = true; this.nearCut = false; this._nearCut = 0;
     this._descending = false; document.body.classList.remove('descending');
     this.enterRotunda();
@@ -4981,7 +5017,7 @@ export class Museum {
     { const rt0 = Object.values(this._probes)[0]?.rt, prev = this.renderer.getRenderTarget(), t0 = performance.now(); let job = null;   // (2026-11-29) the snapshot's own shader variants (no tone mapping inside a target), compiled all at once in parallel first, not one by one mid-capture
       try { if (rt0 && this.renderer.compileAsync) { this.renderer.setRenderTarget(rt0); job = this.renderer.compileAsync(this.scene, this.camera); } } catch (e) {} finally { this.renderer.setRenderTarget(prev); }
       if (job) await Promise.race([job.catch(() => {}), new Promise(r => setTimeout(r, 6000))]); this._probeCompileMs = Math.round(performance.now() - t0); }
-    for (const [room, p] of Object.entries(this._probes)) { if (only && !only.includes(room)) continue;
+    for (const [room, p] of Object.entries(this._probes)) { if (only && !only.includes(room)) continue; if (this._descending) { await this.landed(); await this.whenStill(); }
       solo(room);
       const cc = new THREE.CubeCamera(.1, 80, p.rt); cc.position.copy(p.probeL).applyMatrix4(p.M); this.scene.add(cc);
       const tq = performance.now(), q0 = this.renderer.info.programs.length + "/" + this.renderer.info.memory.textures; try { cc.update(this.renderer, this.scene); } catch (e) { console.warn('[NavGod] probe', room, e); } (this._probeT ||= []).push([room, Math.round(performance.now() - tq), q0, this.renderer.info.programs.length + "/" + this.renderer.info.memory.textures]);
@@ -5122,7 +5158,7 @@ export class Museum {
     requestAnimationFrame(this.loop);
     if (DEVICE.mobile) { if (now - (this._lastF || 0) < 12) return; this._lastF = now; }   // (2026-11-30) phones and tablets: a 120 Hz screen draws every other frame (60); 60 and 90 Hz screens draw every frame (15 ms here halved 90 Hz phones to 45 fps, which adapt() read as slow and blurred them)
     if (!this.journey && this.halls && this.backroom && this.desk) this.buildJourney();
-    if (this.paused) { this.clock.getDelta(); return; }
+    if (this.paused) { this.clock.getDelta(); if (this.entryReady) this.gateStep(4); return; }
     const dt = Math.min(this.clock.getDelta(), 1 / 20);
     const t = (TIME.value += dt);
     if (this.film) this.film.uniforms.uTime.value = t;
@@ -5141,6 +5177,14 @@ export class Museum {
     }
     this.lastBeatP = p;
     this.shared.uBeat.value = beat;
+    if (this._cover) {   // (2026-12-20) coming in, while the paper plan covers the screen nothing is drawn; while the picture of the museum covers it, only the picture is. The time goes to getting the museum ready
+      if (this.travelFn) this.travelFn(now);
+      const c = this.camera, fg = this.fovFor(55); c.position.copy(this.goalPos); this.lookCur.copy(this.goalLook); c.lookAt(this.goalLook);
+      if (Math.abs(c.fov - fg) > .02) { c.fov += (fg - c.fov) * (1 - Math.exp(-dt * 3.5)); c.updateProjectionMatrix(); }
+      if (this._cover === 'pic') { const P = this.composer.passes[0]; P.scene = this.picScene; try { this.composer.render(); } finally { P.scene = this.scene; } this.gateStep(5); }
+      else { this.gateStep(8); if (!this.zones && this.journey && this.entryReady) this.setupZones(); }
+      if (this._cover) return;
+    }
     this.heartBoost = (this.heartBoost || 0) * Math.exp(-dt * .5);
     this.heartLight.intensity = this.heartBase * (.55 + beat * .9 + this.heartBoost);
     for (const f of this.floaters) {
@@ -5183,7 +5227,7 @@ export class Museum {
       if (this._lf > .004 || this._lfOn) { this._lfOn = this._lf > .004; const rs = this.ringScreen(new THREE.Vector3(0, LOOM_Y, 0)); if (rs) this.ui.loomFocus?.(rs, this._lfOn ? this._lf : 0); } }
     { const fg = this.fovFor(this.journey?.on && !this.journey.off && this.fovGoal ? this.fovGoal : 55);   // the vitrine zoom (see updateJourney); taller on a portrait screen
       if (Math.abs(this.camera.fov - fg) > .02) { this.camera.fov += (fg - this.camera.fov) * (1 - Math.exp(-dt * 3.5)); this.camera.updateProjectionMatrix(); } }
-    { const want = this._nearCut || .1;           // (the descent's cut, while it lasts) 10 cm: twice the depth precision of 5 cm (less z-fighting far off); nothing is ever nearer than that. (the view from above is cut by a level clipping plane in the render pass, not by the near plane)
+    { const want = .1;           // (the descent's cut, while it lasts) 10 cm: twice the depth precision of 5 cm (less z-fighting far off); nothing is ever nearer than that. (the view from above is cut by a level clipping plane in the render pass, not by the near plane)
       if (Math.abs(this.camera.near - want) > .001) { this.camera.near = want; this.camera.updateProjectionMatrix(); } }
     if (this.spinners) for (const o of this.spinners) o.rotation[o.userData.spinAxis || 'y'] += dt * (o.userData.spin || .18);
     if (this.tickers) for (const f of this.tickers) f(TIME.value, dt);   // small looping animations (Hall 01's folding carton)   // slow turntables (and Hall 05's records)
@@ -5202,7 +5246,7 @@ export class Museum {
     if (this.tape) this.tape.material.uniforms.uOff.value += dt * .16;
     if (this.roomTape) this.roomTape.material.uniforms.uOff.value += dt * .12;   // the words climb the spiral
     if (this.lanternPool) this.lanternPool.visible = false;
-    if (this.weave && this.place !== 'backroom' && this.zoneVis('rot') && this.zones?.heartSeen !== false) { const wv = this.weave; wv.partial = !this.perfOff; wv.step(dt);
+    if (this.weave && !(DEVICE.mobile && this._descending) && this.place !== 'backroom' && this.zoneVis('rot') && this.zones?.heartSeen !== false) { const wv = this.weave; wv.partial = !this.perfOff; wv.step(dt);
       if (!wv.users) { wv.users = []; this.scene.traverse(o => { const u = o.material?.uniforms?.uWeave; if (u && u.value === wv.texture && !wv.users.includes(u)) wv.users.push(u); }); }   // the shaders that show it (for the double-buffer swap)
       wv.upload?.(this.renderer, wv.users); }   // the worm never stops weaving (CenterPiece is seen from the hall doorways too)
     if (this.hallStrips) for (const s of this.hallStrips) s.t.offset.x += dt * .18 * s.dir;
@@ -5259,8 +5303,9 @@ export class Museum {
     if (this._devCam) { this._devCam(); this.sway.set(0, 0, 0); if (this._devHeart != null) this.heartReveal = this._devHeart; }   // DEV ONLY
     this.ui.sound?.listen(this.camera);
     this.updateZones();
+    this.gateStep(this._descending ? 2 : 3);
     this.composer.render();
-    this.ui.hudSample?.(this.renderer);   // (2026-11-30) the HUD switches its ink to the picture behind it
+    if (!this._descending) this.ui.hudSample?.(this.renderer);   // (2026-11-30) the HUD switches its ink to the picture behind it
     this.camera.position.sub(this.sway);
   }
 
