@@ -17,6 +17,7 @@ import { createTour } from './tour.js';
 import { createLoader, PLAN_EXTENT, TOP_HALF, TOPVIEW_SRC } from './loader.js';
 import { buildExactPlan } from './plan.js';
 import { createContact } from './contact.js';
+import { mark } from './count.js';   // the visitor counter: how far a visit gets
 
 const $ = s => document.querySelector(s);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -128,9 +129,9 @@ const ui = {
     }
     if (now - S.t < 140) return; S.t = now;
     const cv = r.domElement, kx = cv.width / innerWidth, ky = cv.height / innerHeight;
-    S.list = ['#about-btn', '#compass .cp-label', '#dock-contact', '#map', '#turn-left', '#turn-right', '#work-sign', '#exhibit', '#guide'].map(q => document.querySelector(q))
+    S.list = ['#about-btn', '#compass .cp-label', '#dock-contact', '#map', '#turn-left', '#turn-right', '#work-sign', '#exhibit', '#guide', '#now-playing'].map(q => document.querySelector(q))
       .filter(e => e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none');
-    if (!S.buf) { S.buf = gl.createBuffer(); S.data = new Uint8Array(9 * 1024); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, 9 * 1024, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); }
+    if (!S.buf) { S.buf = gl.createBuffer(); S.data = new Uint8Array(10 * 1024); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, 10 * 1024, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); }
     r.setRenderTarget(null); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf);   // (the MSAA resolve leaves another buffer bound for reading)
     S.list.forEach((e, i) => { const b = e.getBoundingClientRect();
       const x = Math.max(0, Math.min(cv.width - 16, Math.round((b.left + b.width / 2) * kx) - 8)), y = Math.max(0, Math.min(cv.height - 16, Math.round(cv.height - (b.top + b.height / 2) * ky) - 8));
@@ -140,7 +141,7 @@ const ui = {
   },
   dockLayout() {   // (2026-11-30, his call) phones: case study and Contact side by side, the pair centred by the buttons' own widths
     if (DEVICE.kind !== 'phone') return; const ex = $('#exhibit'), v = $('#ex-view'), c = $('#dock-contact'); if (!ex || !v || !c) return;
-    if (!(body.dataset.state === 'exhibit' && ex.classList.contains('on'))) { c.style.removeProperty('left'); c.style.removeProperty('transform'); return; }
+    if (!ex.classList.contains('on')) { c.style.removeProperty('left'); c.style.removeProperty('transform'); return; }
     const ev = ex.getBoundingClientRect(), vv = v.getBoundingClientRect(), wC = vv.width, wK = c.getBoundingClientRect().width, gap = 10, x0 = (innerWidth - (wC + gap + wK)) / 2;
     ex.style.setProperty('left', (x0 - (vv.left - ev.left)) + 'px', 'important'); ex.style.setProperty('right', 'auto', 'important');
     c.style.setProperty('left', (x0 + wC + gap) + 'px', 'important'); c.style.setProperty('transform', 'none', 'important');
@@ -152,6 +153,7 @@ const ui = {
   planFit() { return Math.min(innerWidth, innerHeight) * .86 / ((PLAN_EXTENT + 40) * 2); },   // css px per plan unit (loader.js: fit)
   // the closing credits (world.js closingCredits): hall names roll up as their lights go, then the signature in red ink, then Say hi / Keep looking
   credits({ onEnd } = {}) {
+    mark('credits', 'Closing credits');
     document.getElementById('credits')?.remove();
     const el = document.createElement('section'); el.id = 'credits'; el.setAttribute('aria-label', 'Closing credits');
     const NAME = 'naveen godugupalli';   // (2026-12-08) lettered like the name on the opening screen: Fraunces Black, lowercase
@@ -244,6 +246,7 @@ const ui = {
     b.firstChild.textContent = ready ? 'Enter the museum ' : `Preparing the museum · ${Math.round(p * 100)}% `;
   },
   place(state, place, name, hint) {
+    if (place && state !== 'travel' && museumRef?.entered) mark(place === 'rotunda' ? 'entered' : 'hall-' + place, name);
     body.dataset.state = state;
     $('#where-name').textContent = name;
     $('#where-hint').textContent = hint || '';
@@ -304,6 +307,7 @@ const ui = {
     if (!id) { panel.classList.remove('on'); $('#big-count').classList.remove('on'); ws?.classList.remove('on'); ui.dockLayout(); return; }
     setTimeout(() => ui.dockLayout(), 0); setTimeout(() => ui.dockLayout(), 400);
     const w = WORKS[id];
+    if (museumRef?.entered) mark('work-' + id, w.title);
     if (!w.book) ui.once('case', 'The full story, from first sketch to final piece, is in the case study.', 1800);
     if (ws) { const t = w.title.split(':')[0]; if (ws.textContent !== t) { ws.classList.remove('on'); clearTimeout(ui._ws); ui._ws = setTimeout(() => { ws.textContent = t; ws.dataset.hall = hallOf(id) ? 'Hall ' + hallOf(id).num : id === 'castle' ? 'After Hours' : ''; ws.classList.add('on'); }, ws.textContent ? 250 : 0); } else ws.classList.add('on'); }
     $('#ex-cat').textContent = w.cat; $('#ex-title').textContent = w.title; $('#ex-desc').textContent = w.desc;
@@ -348,6 +352,7 @@ const ui = {
     return {
       preload: () => DEVICE.mobile ? Promise.resolve() : make(), sleep,   // (phones and tablets never load it inside the museum: two 3D worlds at once closed the page)
       async show({ ripple = false, before } = {}) {
+        mark('centerpiece', 'CenterPiece');
         if (DEVICE.mobile) {   // (2026-11-30) on phones and tablets CenterPiece opens as its own page: the museum's memory is freed first; its back button returns to the Rotunda
           try { sessionStorage.removeItem('ng-at'); sessionStorage.setItem('ng-cp', '1'); } catch (e) {}
           $('#veil')?.classList.add('on'); await new Promise(r => setTimeout(r, 450)); location.href = 'centerpiece/index.html'; return new Promise(() => {}); }
@@ -466,7 +471,7 @@ if (DEVICE.mobile) { addEventListener('gesturestart', e => { if (!CS.open) e.pre
 addEventListener('wheel', e => { if (e.ctrlKey && !CS.open) e.preventDefault(); }, { passive: false });   // a trackpad pinch on a laptop
 /* a finished project opens its case study over the museum (an iframe), everything else the lightbox */
 const CS = { el: null, open: false };
-function openWork(id) { const url = caseOf(id); if (url) openCase(url); else openLightbox(id); }
+function openWork(id) { const url = caseOf(id); if (url) openCase(url); else { mark('case-' + id, WORKS[id]?.title); openLightbox(id); } }
 function openCase(url) {
   if (!CS.el) {
     CS.el = document.createElement('div'); CS.el.id = 'case';
