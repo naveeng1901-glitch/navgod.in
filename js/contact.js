@@ -14,7 +14,7 @@ const INSTA = 'https://instagram.com/91nav.in';
 const LINKEDIN = 'https://www.linkedin.com/in/91navstudio/';
 
 const WA_TEXT = encodeURIComponent('Hi Naveen, I just walked through navgod.in');
-const ICON = {
+export const ICON = {
   whatsapp: '<svg viewBox="0 0 24 24"><path d="M4.2 19.8l1.2-3.6A8 8 0 1 1 8.6 19z"/><path d="M9 8.6c0 3 2.7 6.2 6 6.6l1.3-1.4-1.9-1-1 .8c-1-.4-2.1-1.5-2.5-2.5l.8-1-1-1.9z" class="f"/></svg>',
   mail: '<svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12.5" rx="1.5"/><path d="M4 7l8 6.2L20 7"/></svg>',
   insta: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4.6"/><circle cx="12" cy="12" r="3.7"/><circle cx="16.9" cy="7.1" r=".9" class="f"/></svg>',
@@ -27,6 +27,7 @@ const POINTS = [
   { id: 'insta', deg: 180, label: 'instagram', sub: '@91nav.in', href: INSTA },
   { id: 'linkedin', deg: 270, label: 'linkedin', sub: 'let’s connect', href: LINKEDIN },
 ].filter(p => p.href);
+export const LINKS = POINTS;   // (the last page uses the same four)
 
 export function createContact({ museum, body = document.body } = {}) {
   /* ---------------- the compass ---------------- */

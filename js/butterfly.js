@@ -149,6 +149,7 @@ function paintWing(shape, fore) {
   const t1 = new THREE.CanvasTexture(base); t1.colorSpace = THREE.SRGBColorSpace; t1.anisotropy = 8;
   const t3 = new THREE.CanvasTexture(under); t3.colorSpace = THREE.SRGBColorSpace; t3.anisotropy = 8;
   const t2 = new THREE.CanvasTexture(mask); t2.anisotropy = 8;
+  t1.userData.once = t2.userData.once = t3.userData.once = true;
   return { base: t1, under: t3, veins: t2, bounds: new THREE.Vector4(b.min.x, b.min.y, b.max.x - b.min.x, b.max.y - b.min.y) };
 }
 

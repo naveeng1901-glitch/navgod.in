@@ -61,6 +61,7 @@ export function paintPlan(ctx, size, { color = '#c8261b', line = 2, inner = .8 }
    rooms: in walking order (halls 01-05, After Hours), then the Rotunda; each { id, walls: [polylines], fill: polygon, c: centre, rad } */
 const M_R = 15, M_R0 = M_R - .3, M_HALL_W = 9, M_ARCH_W = 5, M_BR = 16, M_S = RC / M_R;
 const hallLenM = n => Math.max(16, 8 + n * 3.2);
+const ENDS = { editorial: 15.95 };   // (2026-12-29, his call) Hall 04 ends at the wall behind Down to Earth: the night sky stands there (world.js pressRoom), nothing of the old hall's length behind it is part of the plan
 // each work's spot [room, u, v, plinth?] (from the live museum, 2026-12-09; duplicates of one work's views merged)
 const DETAIL_PTS = [
   ['packaging', 112.7, 83.5, 1], ['packaging', 128.7, 55.8, 1], ['packaging', 149.6, 104.9, 1], ['packaging', 186.6, 126.2, 1], ['packaging', 202.6, 98.5, 1],
@@ -73,7 +74,7 @@ export function buildExactPlan() {
   const at = (a, d, l) => [(Math.sin(a) * d + Math.cos(a) * l) * M_S, (Math.cos(a) * d - Math.sin(a) * l) * M_S];   // d along the room's axis, l across it
   const onWall = (a, l) => at(a, Math.sqrt(M_R * M_R - l * l), l);
   const arc = (a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => { const t = a0 + (a1 - a0) * i / n; return [Math.sin(t) * M_R * M_S, Math.cos(t) * M_R * M_S]; });
-  const defs = [...HALLS].sort((x, y) => x.k - y.k).map(h => ({ id: h.id, k: h.k, L: hallLenM(h.works.length), W: M_HALL_W }))
+  const defs = [...HALLS].sort((x, y) => x.k - y.k).map(h => ({ id: h.id, k: h.k, L: ENDS[h.id] || hallLenM(h.works.length), W: M_HALL_W }))
     .concat([{ id: 'backroom', k: BACKROOM.k, L: M_BR, W: M_BR }]);
   const rooms = defs.map(r => {
     const a = r.k * STEP, w = r.W / 2, far = M_R0 + r.L, gw = Math.asin(w / M_R);

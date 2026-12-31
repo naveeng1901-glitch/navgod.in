@@ -194,6 +194,14 @@ export function createSound() {
       if (!on || !ctx) return;
       noiseHit(.09, 3200, 1800, .012, 3);
     },
+    lampOff(i = 0) {                // a room's lights go off: the switch, then the low thump of the hall behind it, each a little deeper
+      if (!on || !ctx) return;
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = 92 * Math.pow(.94, i);
+      noiseHit(.035, 1900, 900, .02, 2);
+      o.type = 'sine'; o.frequency.setValueAtTime(f * 1.5, t); o.frequency.exponentialRampToValueAtTime(f * .62, t + .22);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.11, t + .012); g.gain.exponentialRampToValueAtTime(.0004, t + .55);
+      o.connect(g); g.connect(api._bus); g.connect(verb); o.start(t); o.stop(t + .6);
+    },
     swell() {                       // the eye wakes: a low swell that rises and settles
       if (!on || !ctx) return;
       const t = ctx.currentTime, o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();

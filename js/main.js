@@ -4,7 +4,8 @@
 import { DEVICE, setVol } from './device.js';   // first: phones/tablets get lighter images from here on
 import { createEye } from './eye.js';
 import { playNameMorph } from './namemorph.js';
-import { createSwarm } from './swarmword.js';   // the closing credits reuse the opening screen's butterflies
+import { createEnding } from './ending.js';
+import { primeFlock } from './flock-gl.js';
 import { Museum } from './world.js';
 import { createCursor } from './cursor.js';
 import { createCreatureLayer } from './creature3d.js';
@@ -12,15 +13,21 @@ import { createMetamorph } from './metamorph.js';
 import { createSound } from './sound.js';
 import { createMusic } from './music.js';
 import { HALLS, BACKROOM, WORKS, ORDER, N_ROOMS, hallOf, coverOf, pageOf, caseOf } from './data.js';
-const CASE_SOON = new Set(HALLS.find(h => h.id === 'editorial')?.works || []);   // Hall 04: the button still reads 'case study', but opens the original pages one by one, PDF-like (2026-12-10, his call)
+const BOOKS = new Set(HALLS.find(h => h.id === 'editorial')?.works || []), READ = { book: 'Read the book ', fold: 'Unfold it ', covers: 'See the covers ' };   // Hall 04 (2026-12-29, his call): no case studies here; these are read like the real thing (js/reader.js)
 import { createTour } from './tour.js';
-import { createLoader, PLAN_EXTENT, TOP_HALF, TOPVIEW_SRC } from './loader.js';
+import { createLoader, PLAN_EXTENT, TOP_HALF, TOPVIEW_SRC, topviewReady } from './loader.js';
+import { createLids } from './eyelids.js';
 import { buildExactPlan } from './plan.js';
 import { createContact } from './contact.js';
 import { mark } from './count.js';   // the visitor counter: how far a visit gets
 
 const $ = s => document.querySelector(s);
 const wait = ms => new Promise(r => setTimeout(r, ms));
+/* (2026-12-26) time spent with the page really on screen. Opened in a background tab, or minimised while it loads, the browser puts the museum
+   to sleep; the loader's limits ran on all the same and let the visitor into a Rotunda without walls. Now they wait until someone is looking. */
+let hidAt = document.hidden ? performance.now() : 0, away = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = performance.now(); else if (hidAt) { away += performance.now() - hidAt; hidAt = 0; } });
+const seen = () => (hidAt || performance.now()) - away;
 const body = document.body;
 const creature = createCreatureLayer({ z: 62 });   // the one 3D animal: your cursor butterfly, its cocoon, the worm
 const cursor = createCursor(creature);
@@ -35,9 +42,18 @@ let onPlace = () => {};   // set below: Hall 05's records follow the room
   music.setEnabled(sound.on); }
 
 const fromHeart = location.hash === '#from-centerpiece';
-// the page was reloaded while you were inside (a phone ran out of memory, or you pressed reload): straight back to the stop you were on
-const resume = null && (() => { try { const nav = performance.getEntriesByType('navigation')[0], at = JSON.parse(sessionStorage.getItem('ng-at') || 'null');
-  return nav && nav.type === 'reload' && at && Date.now() - at.t < 30 * 60e3 ? at.d : null; } catch (e) { return null; } })();
+/* (2026-12-26) a browser can take the 3D view away: the graphics driver restarts, a laptop wakes up, a phone runs short of memory. The page
+   then stayed blank with no way back. Now it reloads by itself and puts you back at the stop you were on; the second time within ten minutes
+   it comes back as the light museum; the third time, or with no 3D at all, a short note offers the one-page version (no3D). */
+const LOST = (() => { try { const L = JSON.parse(sessionStorage.getItem('ng-lost') || 'null'); return L && Date.now() - L.t < 10 * 60e3 ? L : null; } catch (e) { return null; } })();
+const resume = LOST?.back && Date.now() - LOST.t < 90e3 ? LOST.d : null;   // (only then: an ordinary reload plays the opening again, his call)
+if (LOST?.back) try { sessionStorage.setItem('ng-lost', JSON.stringify({ ...LOST, back: false })); } catch (e) {}
+function no3D() {
+  if ($('#no3d')) return; const s = document.createElement('section'); s.id = 'no3d'; s.setAttribute('role', 'alert');
+  s.innerHTML = '<div><h1>The 3D museum can\u2019t run here right now</h1><p>The browser has stopped its 3D graphics. Close other heavy tabs and try again, or see the same work on a plain page.</p><button type="button">Try again</button><a href="work.html">See all the work on one page</a></div>';
+  s.querySelector('button').addEventListener('click', () => { try { sessionStorage.removeItem('ng-lost'); } catch (e) {} location.reload(); });
+  body.append(s);
+}
 const toRotunda = location.hash === '#rotunda' || resume != null;
 if (fromHeart || toRotunda) history.replaceState(null, '', location.pathname + location.search);
 
@@ -117,7 +133,7 @@ const ui = {
     g.classList.add('story'); ui.guide(msg, 0); },
   // (2026-11-30) each HUD element reads the picture behind it and switches to light ink over dark backgrounds.
   // Called right after each frame is drawn; the pixels come back asynchronously (WebGL2 pixel buffer + fence), so the GPU never stalls.
-  hudSample(r) {
+  hudSample(r, only) {   // (only: no fresh picture on the screen this frame, just collect the last answer)
     const now = performance.now(), S = ui._hs || (ui._hs = { t: 0, fence: null, gl: r.getContext(), list: [] });
     const gl = S.gl; if (!gl || !gl.fenceSync) return;
     if (S.fence) {
@@ -127,17 +143,17 @@ const ui = {
       S.list.forEach((e, i) => { let L = 0; for (let k = i * 1024; k < i * 1024 + 1024; k += 4) L += .2126 * S.data[k] + .7152 * S.data[k + 1] + .0722 * S.data[k + 2];
         L /= 256 * 255; const inv = e.classList.contains('hud-inv'); if (!inv && L < .36) e.classList.add('hud-inv'); else if (inv && L > .5) e.classList.remove('hud-inv'); });
     }
-    if (now - S.t < 140) return; S.t = now;
+    if (only || now - S.t < 140) return; S.t = now;
     const cv = r.domElement, kx = cv.width / innerWidth, ky = cv.height / innerHeight;
-    S.list = ['#about-btn', '#compass .cp-label', '#dock-contact', '#map', '#turn-left', '#turn-right', '#work-sign', '#exhibit', '#guide', '#now-playing'].map(q => document.querySelector(q))
+    S.list = ['#about-btn', '#compass .cp-label', '#dock-contact', '#map', '#turn-left', '#turn-right', '#work-sign', '#exhibit', '#guide', '#now-playing', '#reader .rd-x'].map(q => document.querySelector(q))
       .filter(e => e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none');
-    if (!S.buf) { S.buf = gl.createBuffer(); S.data = new Uint8Array(10 * 1024); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, 10 * 1024, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); }
+    if (!S.buf) { S.buf = gl.createBuffer(); S.data = new Uint8Array(12 * 1024); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, 12 * 1024, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); }
     r.setRenderTarget(null); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.buf);   // (the MSAA resolve leaves another buffer bound for reading)
     S.list.forEach((e, i) => { const b = e.getBoundingClientRect();
       const x = Math.max(0, Math.min(cv.width - 16, Math.round((b.left + b.width / 2) * kx) - 8)), y = Math.max(0, Math.min(cv.height - 16, Math.round(cv.height - (b.top + b.height / 2) * ky) - 8));
       gl.readPixels(x, y, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, i * 1024); });
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    S.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+    S.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return true;
   },
   dockLayout() {   // (2026-11-30, his call) phones: case study and Contact side by side, the pair centred by the buttons' own widths
     if (DEVICE.kind !== 'phone') return; const ex = $('#exhibit'), v = $('#ex-view'), c = $('#dock-contact'); if (!ex || !v || !c) return;
@@ -148,73 +164,10 @@ const ui = {
   },
   duck(on) { music.setDuck?.(on); },
   tapWord() { return DEVICE.mobile ? 'tap' : 'click'; },
-  // (2026-12-09) the credits' full circle: the loading screen's ink plan, drawn again in pale hairlines on black, under the credits
-  creditPlan(onFolded) { return createLoader({ dark: true, auto: 6000, ready: () => true, bgIn: 2600, z: 29, onFolded }); },
   planFit() { return Math.min(innerWidth, innerHeight) * .86 / ((PLAN_EXTENT + 40) * 2); },   // css px per plan unit (loader.js: fit)
-  // the closing credits (world.js closingCredits): hall names roll up as their lights go, then the signature in red ink, then Say hi / Keep looking
-  credits({ onEnd } = {}) {
-    mark('credits', 'Closing credits');
-    document.getElementById('credits')?.remove();
-    const el = document.createElement('section'); el.id = 'credits'; el.setAttribute('aria-label', 'Closing credits');
-    const NAME = 'naveen godugupalli';   // (2026-12-08) lettered like the name on the opening screen: Fraunces Black, lowercase
-    el.innerHTML = `<p class="cr-k">The museum is closing</p><ol class="cr-roll" aria-live="polite"></ol>
-      <svg class="cr-sign" viewBox="0 0 1000 180" role="img" aria-label="${NAME}"><defs>
-        <filter id="cr-ink" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.6"/><feGaussianBlur stdDeviation=".35"/></filter>
-        <linearGradient id="cr-g"><stop offset="0" stop-color="#fff"/><stop offset=".92" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-        <mask id="cr-m" maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="180"><rect class="cr-wipe" x="-40" y="0" width="0" height="180" fill="url(#cr-g)"/></mask></defs>
-        <g mask="url(#cr-m)"><text x="500" y="122" text-anchor="middle">${NAME}</text></g></svg>
-      <p class="cr-thanks">thank you for walking through</p>
-      <div class="cr-act"><button type="button" class="cr-hi">Say hi <span>→</span></button><button type="button" class="cr-cp">Back to CenterPiece</button><button type="button" class="cr-stay">Keep looking</button></div>`;
-    document.body.append(el); body.classList.add('credits');
-    el.querySelectorAll('button').forEach(hoverable);
-    requestAnimationFrame(() => el.classList.add('on'));
-    let done = false;
-    let swarmStop = null;
-    const end = () => { if (done) return; done = true; swarmStop && setTimeout(swarmStop, 850); const back = onEnd && onEnd(); body.classList.remove('credits'); el.classList.remove('on'); el.classList.add('out');
-      removeEventListener('wheel', walkOn, true); removeEventListener('keydown', keyOn, true); setTimeout(() => el.remove(), 900); return Promise.resolve(back); };
-    const walkOn = () => { if (el.classList.contains('signed')) end(); };   // walking on (once the name is written) ends the credits
-    const keyOn = e => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', ' '].includes(e.key)) walkOn(); };
-    addEventListener('wheel', walkOn, { capture: true, passive: true }); addEventListener('keydown', keyOn, true);
-    el.querySelector('.cr-stay').addEventListener('click', end);
-    el.querySelector('.cr-cp').addEventListener('click', async () => { await end(); museum.enterHeart(); });   // (2026-12-09) down from the plan, then straight back in
-    el.querySelector('.cr-hi').addEventListener('click', () => { end(); setTimeout(() => contact.toggleContact(true), 250); });
-    const roll = el.querySelector('.cr-roll');
-    return {
-      roll(title) { const li = document.createElement('li'); li.textContent = title; roll.append(li); requestAnimationFrame(() => li.classList.add('on'));
-        setTimeout(() => li.classList.add('gone'), 820); setTimeout(() => li.remove(), 1800); },
-      sign() {
-        // the name, in white, in the opening screen's credit-line lettering; then it turns to butterflies and becomes "navgod",
-        // the same swarm as the opening screen (swarmword.js): nav and god stay, fly together, startle from the mouse, double-tap replays
-        el.classList.add('signing');
-        const txt = el.querySelector('.cr-sign text'), wipe = el.querySelector('.cr-wipe'), t0 = performance.now(), MS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1800;
-        const step = now => { const k = Math.min(1, (now - t0) / MS), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-          wipe.setAttribute('width', (e * 1080).toFixed(1)); if (k < 1 && !done) requestAnimationFrame(step); else if (!done) setTimeout(toSwarm, 900); };
-        requestAnimationFrame(step);
-        const toSwarm = () => { if (done) return;
-          const dpr = Math.min(devicePixelRatio || 1, 1.5), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
-          const cv = document.createElement('canvas'); cv.className = 'cr-swarm'; cv.width = W; cv.height = H; el.append(cv);
-          const x = cv.getContext('2d'), r = txt.getBoundingClientRect(), svg = el.querySelector('.cr-sign').getBoundingClientRect();
-          const fs0 = 104 * svg.width / 1000 * dpr, base = (svg.top + 122 * svg.height / 180) * dpr;   // exactly where the white name stands
-          const font0 = `600 ${fs0}px "Hanken Grotesk", sans-serif`; x.font = font0;
-          const full = NAME.replace(' ', ''), sp = x.measureText(' ').width; let cx = (r.left + r.width / 2) * dpr - x.measureText(NAME).width / 2;
-          const sources = []; for (const ch of NAME) { if (ch === ' ') { cx += sp; continue; } sources.push({ ch, x: cx, b: base, font: font0 }); cx += x.measureText(ch).width; }
-          const fs = Math.min(W * .17, H * .26), fw = s2 => `900 ${s2}px Fraunces, Georgia, serif`; x.font = fw(fs);
-          const ww = x.measureText('navgod').width, wx = W / 2 - ww / 2, at = k => wx + x.measureText('navgod'.slice(0, k)).width;
-          const glyphs = [0, 1, 2, 3, 5].map(k => ({ ch: 'navgod'[k], x: at(k) })), ob = at(4) + x.measureText('o').width / 2;
-          const target = () => ({ glyphs, base: base - fs * .08, fs, font: fw(fs), eye: { x: ob, y: base - fs * .3, r: fs * .3 } });
-          let sw = null; try { sw = createSwarm({ canvas: cv, ctx: x, dpr, sources, target, sound }); } catch (e) { console.warn('[NavGod] credits swarm', e); }
-          if (!sw) { el.classList.add('signed'); return; }
-          el.classList.add('swarming'); swarmStop = () => { sw.destroy(); cv.remove(); };
-          let last = performance.now();
-          const loop = now => { if (done) return; const dt = Math.min(.05, (now - last) / 1000); last = now;
-            x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); sw.update(dt); sw.draw(1);
-            if (!el.classList.contains('signed') && (sw.landed || now - t1 > 7000)) el.classList.add('signed');
-            requestAnimationFrame(loop); };
-          const t1 = performance.now(); requestAnimationFrame(loop);
-        };
-      },
-    };
-  },
+  // the ending (js/ending.js): the eye closes over the museum and the butterflies write navgod; world.js closingCredits moves the camera
+  ending(o) { mark('credits', 'Closing credits'); return createEnding({ ...o, sound, hoverable }); },
+  quiet(on) { body.classList.toggle('in-story', !!on); },   // the story of the butterfly and the worm: every label steps aside
   atHeart(on) { body.classList.toggle('at-heart', !!on); if (!on && museum.state !== 'travel') museum._focusMute = false; if (on) museum.loomFocus = true; else if (museum.state !== 'travel') museum.loomFocus = false; },
   // the dark (and on strong GPUs, blurred) surround that leaves only the CenterPiece ring clear: follows the ring on screen
   loomFocus([x, y, r], k) { let el = ui._lfEl; if (!el) { el = ui._lfEl = document.createElement('div'); el.id = 'loom-focus'; if (museum.gpu?.tier === 'high' && !DEVICE.mobile) el.classList.add('blur'); document.body.append(el); }
@@ -254,7 +207,7 @@ const ui = {
     svg.querySelectorAll('[data-room]').forEach(n => n.classList.toggle('here', n.dataset.room === place));
     $('#back').textContent = state === 'exhibit' ? '← Step back' : '← The Rotunda';
     if (state === 'rotunda') ui.onRotunda && ui.onRotunda();
-    if (state === 'backroom') { ui.once('desk', DEVICE.mobile ? 'Sit back. Drag to look around the room.' : 'Sit back. Move the mouse to look around the room.', 900);
+    if (state === 'backroom' && museum.atSeat) { ui.once('desk', DEVICE.mobile ? 'Sit back. Drag to look around the room.' : 'Sit back. Move the mouse to look around the room.', 900);
       if (museum.desk?.items?.some(it => !it.solid)) ui.once('ghosts', 'The faded pieces come alive once you\u2019ve seen their hall.', 6500); }
   },
   hover(text, on) { cursor.set(on); cursor.label(DEVICE.mobile ? '' : (text || '')); },   // (touch screens: no floating label under a finger)
@@ -291,15 +244,37 @@ const ui = {
         b.innerHTML = `<img src="assets/wall/albums/sleeve_${r.file}.jpg" alt="">`; b.addEventListener('click', () => rp.play(k)); hoverable(b); row.append(b); });
       paintRecords(); }   // (2026-12-01) the record already plays from the moment you enter Hall 05; here you just pick another
   },
-  pages(st) {   // at a book in Hall 04: turn by hand (the scroll walks on to the next design)
-    const el = $('#ex-pages'); if (!el) return;
-    if (st) { const T = ui.tapWord(), T1 = T[0].toUpperCase() + T.slice(1);
-      if (st.mode === 'covers') ui.once('covers', `${T1} the cover to see its other side.`);
-      else if (st.mode === 'fold') ui.once('fold', `${T1} to unfold it, the way the real piece opens.`);
-      else ui.once('book', `${T1} a page to turn it.`); }
-    el.hidden = !st || st.mode === 'covers'; if (el.hidden) return;
-    $('#pg-label').textContent = st.mode === 'fold' ? `unfold · ${st.k + 1} / ${st.K + 1}` : `page ${st.k + 1} / ${st.K + 1}`;
-    $('#pg-prev').disabled = st.k <= 0; $('#pg-next').textContent = st.mode === 'covers' ? 'look ›' : st.k >= st.K ? 'close ›' : (st.mode === 'fold' ? 'open ›' : 'turn ›');
+  decks(on) {   // (2026-12-26) After Hours, where the DJ stands: the records as small covers, and the button you hold and let go
+    const el = $('#dj-panel'); if (!el) return; el.hidden = !on; body.classList.toggle('at-decks', !!on); if (!on) return; ui.deckRow();
+    ui.once('decks', DEVICE.mobile ? 'Tap a cover to put it on. Turn the record by hand, or hold the button and let go.' : 'Pick a record. Turn it by hand, push a slider, or hold the button and let go.');
+  },
+  deckRow() {   // (2026-12-27) the covers and the button are made ahead, while you stand somewhere else: made on arrival they held a strong card up for ~0.3 s
+    const el = $('#dj-panel'); if (!el) return; const D = museum.decks, row = el.querySelector('.dj-row'), sheet = D?.sheet?.image;
+    if (sheet && !row.children.length) { const Q = sheet.width / 3, S = 112, order = D.order();
+      for (const k of order) { const s = D.songs[k], b = document.createElement('button'), c = document.createElement('canvas'); b.type = 'button'; b.dataset.k = k; b.title = s.artist ? `${s.title}, ${s.artist}` : s.title; b.setAttribute('aria-label', `Play ${s.title}${s.artist ? ' by ' + s.artist : ''}`); c.width = c.height = S; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(sheet, (k % 3) * Q, (k / 3 | 0) * Q, Q, Q, 0, 0, S, S); b.append(c); b.addEventListener('click', () => { D.fan(false); D.pick(k); }); hoverable(b); row.append(b); }
+      const paint = k => row.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.k === k)), h = $('#dj-hold'), hold = v => { D.press(v); };
+      paint(D.sw ? D.sw.k : D.now); addEventListener('navgod-deck', e => paint(e.detail.k)); addEventListener('navgod-hold', e => { h.setAttribute('aria-pressed', !!e.detail); h.textContent = e.detail ? 'Let go' : 'Hold, then let go'; });
+      h.addEventListener('pointerdown', e => { e.preventDefault(); try { h.setPointerCapture(e.pointerId); } catch (_) {} hold(true); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) h.addEventListener(n, () => hold(false)); h.addEventListener('contextmenu', e => e.preventDefault());
+      h.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) hold(true); } }); h.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') hold(false); }); }
+  },
+  pages(st) {   // at a book in Hall 04
+    if (!st) return; const T = ui.tapWord(), T1 = T[0].toUpperCase() + T.slice(1);
+    ui.once(st.mode, st.mode === 'covers' ? `${T1} a cover to see it up close.` : st.mode === 'fold' ? `${T1} it to unfold it, the way the real piece opens.` : `${T1} the book to read it.`);
+  },
+  /* (2026-12-29) reading: everything else on the screen steps aside; the small pages lie in a row under the book. Press one and the book turns straight to it */
+  reader(st, opened) {
+    let R = $('#reader'); body.classList.toggle('reading', !!st); if (!st) { if (R) R.classList.remove('on'); ui.guide(null); return; }
+    if (!R) { R = document.createElement('div'); R.id = 'reader'; R.innerHTML = '<div class="rd-row" role="group" aria-label="Pages"></div><button type="button" class="rd-x">Close</button>'; document.body.append(R);
+      const x = R.querySelector('.rd-x'); x.addEventListener('click', () => museum.reader.close()); hoverable(x);
+      const row = R.querySelector('.rd-row'); row.addEventListener('wheel', e => { if (row.scrollWidth > row.clientWidth) { e.stopPropagation(); row.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY); } }, { passive: true }); }
+    const row = R.querySelector('.rd-row');
+    if (R.dataset.id !== st.id) { R.dataset.id = st.id; R.dataset.mode = st.mode; row.textContent = ''; const S = st.sheet, a = st.mode === 'fold' ? 1.2 : st.W / st.H, cell = p => `<i style="background-image:url(${S.url});background-size:${S.cols * 100}% ${S.rows * 100}%;background-position:${S.cols > 1 ? (p % S.cols) / (S.cols - 1) * 100 : 0}% ${S.rows > 1 ? Math.floor(p / S.cols) / (S.rows - 1) * 100 : 0}%"></i>`;
+      row.style.setProperty('--a', a.toFixed(4));
+      for (let k = 0; k <= st.K; k++) { const P = st.mode === 'book' ? [2 * k - 1, 2 * k].filter(p => p >= 0 && p < st.N) : [k], b = document.createElement('button'); b.type = 'button'; b.innerHTML = P.map(cell).join('');
+        b.setAttribute('aria-label', st.mode === 'covers' ? `Cover ${k + 1}` : st.mode === 'fold' ? `Step ${k + 1}` : k === 0 ? 'Front cover' : k === st.K ? 'Back cover' : `Pages ${2 * k} and ${2 * k + 1}`); b.addEventListener('click', () => museum.reader.jump(k)); hoverable(b); row.append(b); } }
+    [...row.children].forEach((b, k) => b.setAttribute('aria-current', k === st.k)); const b = row.children[st.k];
+    if (b && row.scrollWidth > row.clientWidth) row.scrollTo({ left: b.offsetLeft + b.offsetWidth / 2 - row.clientWidth / 2, behavior: opened ? 'auto' : 'smooth' });
+    if (opened) { requestAnimationFrame(() => R.classList.add('on')); mark('read-' + st.id, WORKS[st.id]?.title); }
   },
   exhibit(id) {
     const panel = $('#exhibit');
@@ -316,9 +291,9 @@ const ui = {
     const i = ORDER.indexOf(id), next = ORDER[i + 1];
     $('#ex-count').textContent = `${String(i + 1).padStart(2, '0')} / ${String(ORDER.length).padStart(2, '0')}`;
     $('#ex-next-label').textContent = next ? WORKS[next].title.split(':')[0] : 'The Back Room';
-    const soon = CASE_SOON.has(id);   // Hall 04: a case study button with nothing behind it yet (his case studies come later)
-    $('#ex-view').querySelector('span').textContent = w.video && !soon ? '▶' : '→';
-    $('#ex-view').firstChild.textContent = w.case || soon ? 'case study ' : w.video ? 'Play the film ' : (w.n > 1 ? `View all ${w.n} pages ` : 'View the project ');
+    const how = BOOKS.has(id) && READ[w.book?.mode || 'book'];
+    $('#ex-view').querySelector('span').textContent = w.video ? '▶' : '→';
+    $('#ex-view').firstChild.textContent = how || (w.case ? 'case study ' : w.video ? 'Play the film ' : (w.n > 1 ? `View all ${w.n} pages ` : 'View the project '));
     panel.classList.add('on');
     // the big counter rolls each digit like an odometer
     const bc = $('#big-count'), num = String(i + 1).padStart(2, '0');
@@ -419,8 +394,17 @@ const cpWorm = {   // CenterPiece's own worm, inside its layer
   get() { const w = this.win(); try { return w && w.__ngWorm ? w.__ngWorm() : null; } catch (e) { return null; } },
   hide(h) { const w = this.win(); try { if (w) w.__ngHide = h ? 1 : 0; } catch (e) {} },
 };
-const museum = new Museum($('#world'), ui);
+const museum = (() => { try { return new Museum($('#world'), ui); } catch (e) { no3D(); throw e; } })();
 museumRef = museum;
+museum.renderer.domElement.addEventListener('webglcontextlost', () => {
+  const n = (LOST?.n || 0) + 1, d = museum.entered && museum.journey ? museum.journey.s : null;
+  const paper = document.createElement('div'); paper.style.cssText = 'position:fixed;inset:0;z-index:98;background:#ece8e2'; body.append(paper);   // (the loader's paper: it comes up next)
+  const again = () => { if (n > 2) return no3D();
+    try { sessionStorage.setItem('ng-lost', JSON.stringify({ d, t: Date.now(), n, back: true })); if (n > 1) sessionStorage.setItem('ng-light', '1'); } catch (e) { return no3D(); }
+    location.reload(); };
+  if (!document.hidden) setTimeout(again, 300);
+  else document.addEventListener('visibilitychange', function f() { if (document.hidden) return; document.removeEventListener('visibilitychange', f); again(); });   // (in the background: when you come back to it)
+});
 { const iv = setInterval(() => { ui.progress(0); if ((window.__loadP || 0) >= 1) clearInterval(iv); }, 400); }   // (2026-12-10) the 12 s / 20 s marks pass with no load event: look again every 0.4 s
 // a two-finger tap on a touchpad counts as a right-click: over the museum's canvases Chrome then opened "Save image as / Copy image"
 // and that menu swallowed the scroll, so the walk didn't move. No such menu over the drawing (text and links keep theirs).
@@ -470,7 +454,7 @@ if (sound.on) addEventListener('pointerdown', () => sound.set(true), { once: tru
 if (DEVICE.mobile) { addEventListener('gesturestart', e => { if (!CS.open) e.preventDefault(); }); addEventListener('touchmove', e => { if (e.touches.length > 1 && !CS.open) e.preventDefault(); }, { passive: false }); }
 addEventListener('wheel', e => { if (e.ctrlKey && !CS.open) e.preventDefault(); }, { passive: false });   // a trackpad pinch on a laptop
 /* a finished project opens its case study over the museum (an iframe), everything else the lightbox */
-const CS = { el: null, open: false };
+const CS = { el: null, open: false, song: false };   // (song: a case study plays its own song, so the halls go quiet)
 function openWork(id) { const url = caseOf(id); if (url) openCase(url); else { mark('case-' + id, WORKS[id]?.title); openLightbox(id); } }
 function openCase(url) {
   if (!CS.el) {
@@ -484,9 +468,9 @@ function openCase(url) {
   requestAnimationFrame(() => CS.el.classList.add('on'));
 }
 function closeCase(fromBack) { if (!CS.open) return; if (!fromBack && history.state?.ngCase) { history.back(); return; }   // (its own back step is used up, so a later back never reopens it)
-  CS.open = false; museum.paused = false; CS.el.classList.remove('on'); setTimeout(() => { if (!CS.open) { CS.el.hidden = true; try { CS.el.querySelector('iframe').contentWindow.location.replace('about:blank'); } catch (e) {} } }, 450); }
+  CS.open = false; CS.song = false; museum.paused = false; CS.el.classList.remove('on'); setTimeout(() => { if (!CS.open) { CS.el.hidden = true; try { CS.el.querySelector('iframe').contentWindow.location.replace('about:blank'); } catch (e) {} } }, 450); }
 addEventListener('popstate', () => { if (CS.open && !history.state?.ngCase) closeCase(true); });
-addEventListener('message', e => { if (e.data === 'navgod-close-case') closeCase(); });
+addEventListener('message', e => { if (e.data === 'navgod-close-case') closeCase(); else if (e.data === 'navgod-song-on' || e.data === 'navgod-song-off') CS.song = e.data === 'navgod-song-on'; });
 addEventListener('navgod-open-work', e => openWork(e.detail));   // the last page of a book in Hall 04
 addEventListener('keydown', e => { if (e.key === 'Escape' && CS.open) { e.stopImmediatePropagation(); closeCase(); } }, true);
 
@@ -594,7 +578,7 @@ addEventListener('keydown', e => {
     else return;
     e.stopImmediatePropagation(); e.preventDefault();
   } else if (IX.open && e.key === 'Escape') { closeIndex(); e.stopImmediatePropagation(); }
-  else if (!IX.open && (e.key === 'i' || e.key === 'I') && body.classList.contains('in-museum')) openIndex();
+  else if (!IX.open && (e.key === 'i' || e.key === 'I') && body.classList.contains('in-museum') && !body.classList.contains('credits')) openIndex();   // (not on the last page: people write a note there)
 }, true);
 
 /* =========================================================
@@ -609,21 +593,20 @@ $('#ac-enter').addEventListener('click', () => (museum.ring.h > .5 && !museum.he
 $('#to-heart').addEventListener('click', () => museum.enterHeart());
 $('#cp-enter').addEventListener('click', () => { ui.atHeart(false); museum.journeyEnd(); }); hoverable($('#cp-enter'));
 $('#ac-heart').addEventListener('click', () => museum.toggleHeart());
-$('#ex-view').addEventListener('click', () => museum.currentWork && openWork(museum.currentWork));   // (Hall 04's case studies aren't made yet: the button does nothing for now)
+$('#ex-view').addEventListener('click', () => { if (museum.atBook) museum.readBook(); else if (museum.currentWork) openWork(museum.currentWork); });
 $('#ex-next').addEventListener('click', () => museum.journeyStep(1, true));
 $('#ex-prev').addEventListener('click', () => museum.journeyStep(-1, true));
-$('#pg-prev').addEventListener('click', () => museum.atBook?.turn(-1));
 // Hall 05's turntable (2026-12-10 rework, his call): one player per record, kept alive. The record ON THE TURNTABLE is the only one heard,
 // read from the turntable itself every frame, so the song and the spinning disc can never disagree. Swapping records crossfades; walking
 // out lets it fade and pauses it where it was; walking back in, the same record carries on, swelling as you come in (sound switch on or off).
 const SONG_HALL = 'redesign';
-music.setPresence(id => museum.roomPresence(id));
+music.setPresence(id => CS.song ? 0 : museum.roomPresence(id));
 onPlace = () => {};
 function paintRecords() { const k = museum.recordPlayer?.k ?? 0; document.querySelectorAll('#ex-records button').forEach((b, i) => b.setAttribute('aria-pressed', i === k)); }
 { const decks = [], REC_VOL = .85; let last = performance.now();
   (function tick(now) {
     const dt = Math.min(.1, (now - last) / 1000); last = now;
-    const rp = museum.recordPlayer, here = rp ? museum.roomPresence(SONG_HALL) : 0;
+    const rp = museum.recordPlayer, here = rp && !CS.song ? museum.roomPresence(SONG_HALL) : 0;
     if (rp) rp.records.forEach((r, i) => {
       const want = i === (rp.playing ?? rp.k) && r.song ? REC_VOL * here : 0;   // (2026-12-11, his ask) the song changes when the needle drops, not on the click
       let d = decks[i]; if (!d) { if (want <= 0 && i !== rp.next) return; const a = new Audio(r.song); a.preload = 'auto'; a.loop = true; setVol(a, 0); d = decks[i] = { a, v: 0 }; }
@@ -636,7 +619,6 @@ function paintRecords() { const k = museum.recordPlayer?.k ?? 0; document.queryS
     requestAnimationFrame(tick);
   })(last); }
 addEventListener('navgod-record', () => paintRecords());
-$('#pg-next').addEventListener('click', () => museum.atBook?.turn(1));
 
 /* ---------- quality switch + integrated-GPU hint ---------- */
 {
@@ -659,16 +641,31 @@ $('#pg-next').addEventListener('click', () => museum.atBook?.turn(1));
 }
 
 /* ---------- start ---------- */
+/* (2026-12-29, his pick: "the eye opens", the ending the other way round) the page starts as a shut eye; it opens a little, blinks, and opens wide on the
+   plan of the museum, whose red ring is its iris. It plays while the museum loads and adds no waiting: only transforms, moved by the compositor. */
+async function openEye() {
+  const d0 = $('#lid0'); if (!d0) return;
+  let lids; const drop = () => { lids?.remove(); d0.remove(); };
+  try {
+    const W = innerWidth, H = innerHeight, m = Math.min(W, H), far = Math.max(W * 3.4, H * 3.4);
+    lids = createLids({ z: 97 }); lids.set(m * 1.1, 0, 0); d0.style.animation = 'none';
+    await Promise.race([topviewReady(), new Promise(r => setTimeout(r, 1600))]); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); d0.remove();
+    await Promise.race([new Promise(r => setTimeout(r, 4200)), lids.play([
+      [0, m * 1.0, 0, 0, 'cubic-bezier(.3,0,.3,1)'], [.24, m * 1.12, m * .13, m * .10, 'cubic-bezier(.5,0,.6,1)'], [.36, m * 1.12, m * .11, m * .09, 'cubic-bezier(.6,0,.7,.4)'],
+      [.45, m * 1.12, 0, 0, 'cubic-bezier(.3,0,.5,1)'], [.5, m * 1.12, 0, 0, 'cubic-bezier(.45,0,.2,1)'], [.76, m * 1.7, m * .44, m * .42, 'cubic-bezier(.5,0,.75,.5)'], [1, far, H * 1.5, H * 1.5]], 2700)]);
+  } catch (e) {} drop();
+}
+if (toRotunda || fromHeart) { $('#lid0')?.remove(); primeFlock(); }
 if (toRotunda) {
   /* (2026-12-06) back in after a reload: the ink plan holds the screen while everything loads, exactly as on a first visit,
      and you are put back at your stop only when it is all in. (Before, the museum opened at once and the last loading step
      waited for you to stand still at a work: up to 2 minutes of halls still arriving while you walked.) */
   $('#intro').remove(); $('#intro-ui').remove();
   museum.paused = true;
-  const t0 = performance.now(), gaveUp = () => performance.now() - t0 > 11000;
-  const plan = createLoader({ progress: () => window.__loadP || 0, ready: () => museum.allReady || (museum.entryReady && performance.now() - t0 > 5000) || gaveUp(), sound });
+  const t0 = seen(), gaveUp = () => seen() - t0 > (resume != null ? 16000 : 11000);   // (put back at a stop in a far hall: that hall has to be complete too, so the plan stays until everything is in, or 16 s)
+  const plan = createLoader({ progress: () => window.__loadP || 0, ready: () => museum.allReady || (resume == null && museum.entryReady && seen() - t0 > 5000) || gaveUp(), sound });
   const go = () => {
-    if (plan.active && !gaveUp()) return setTimeout(go, 120);
+    if (document.hidden || (plan.active && !gaveUp())) return setTimeout(go, 120);   // (never in while nobody is looking)
     plan.skip();
     museum.paused = false; body.classList.add('in-museum');
     museum.startAtRotunda();
@@ -691,16 +688,22 @@ if (toRotunda) {
     // the navgod butterflies circle it, then land along its walls and fade; it dissolves into the museum, lying exactly under it,
     // and you come down into the Rotunda (the closing credits, in reverse)
     const m = morph, flies = !!m?.swarm;
-    const plan = waiting && !waiting.destroyed && waiting.canvas.isConnected ? waiting : createLoader({ settled: true, z: 22 });
+    const plan = waiting && !waiting.destroyed && waiting.canvas.isConnected ? waiting : createLoader({ settled: true, z: 22, light: museum.gpu?.tier === 'low' && !DEVICE.mobile });
     const there = plan === waiting ? plan.enter(1500) : Promise.resolve();
     const wait = ms => new Promise(r => setTimeout(r, ms)), nextFrame = () => new Promise(r => requestAnimationFrame(r));
+    // the paper map and the butterflies on it follow the camera's own first metres (turn, zoom), so the hand-over to the 3D picture cannot be seen
+    const seen2 = [plan.canvas, document.getElementById('name-morph')].filter(Boolean); plan.move = (r, k) => { for (const c of seen2) if (c.isConnected) c.style.transform = `rotate(${r.toFixed(5)}rad) scale(${k.toFixed(5)})`; };
+    // a plain sheet of the same paper behind the map: turned a little, its corners stay covered and no edge line shows (it was a huge shadow before: a hairline ran along the edge)
+    const sheet = document.createElement('div'); sheet.style.cssText = `position:fixed;inset:0;overflow:hidden;pointer-events:none;background:#ece8e2;z-index:${getComputedStyle(plan.canvas).zIndex}`; let laid = false;
+    setTimeout(() => { if (!laid && plan.canvas.isConnected) { laid = true; plan.canvas.before(sheet); sheet.append(plan.canvas); } }, 950);
+    const dis0 = plan.dissolve, fade0 = plan.fade; plan.dissolve = ms => { sheet.style.background = 'none'; return dis0(ms); };
+    if (fade0) plan.fade = ms => { fade0(ms); if (!laid) return; plan.canvas.style.transition = 'none'; plan.canvas.style.opacity = 1; sheet.style.transition = `opacity ${ms}ms ease`; sheet.style.opacity = 0; setTimeout(() => sheet.remove(), ms + 80); };   // (map and paper go as one: no corners showing)
     plan.held = (async () => {
       if (!flies) { await there; await wait(700); return; }
       const t0 = performance.now(); await there;
       while (!m.swarm.planLanded && performance.now() - t0 < 5200) await nextFrame();
-      await wait(350);
-      for (let f0 = performance.now(), k = 0; k < 1; ) { await nextFrame(); k = Math.min(1, (performance.now() - f0) / 900); m.swarm.planFade(1 - k * k * (3 - 2 * k)); }
-      m.destroy(); await wait(200);
+      for (let f0 = performance.now(), k = 0; k < 1; ) { await nextFrame(); k = Math.min(1, (performance.now() - f0) / 800); m.swarm.planFade(1 - k * k * (3 - 2 * k)); }
+      m.destroy();
     })();
     museum.introFromMap(ringPx, plan);
   };
@@ -714,6 +717,7 @@ if (toRotunda) {
       sound.whoosh && sound.whoosh(2.4);
       start(ringPx);
     },
+    covered: () => !!(morph?.swarm && waiting && !waiting.destroyed),   // the map's paper takes over
     onBeat() { sound.heartbeat(); },
     onBlink() { sound.blink(); },
     onHover(on) { cursor.set(on); cursor.label(on ? 'Look closer · enter' : ''); if (on) sound.click(); },
@@ -722,13 +726,14 @@ if (toRotunda) {
   // first the full name, then NAV + GOD (the intro buttons wait for it)
   let morph = null, waiting = null;
   if (intro) {
-    $('#intro-ui').classList.add('waiting'); const t0 = performance.now(), gaveUp = () => performance.now() - t0 > 11000, early = () => museum.entryReady && performance.now() - t0 > 5000;   /* (then ~4.5 s of the name: Enter at ~12-13 s; never past ~20 s, the name included) */   // (2026-12-10, his call: 12-14 s, never over 20 s, even on slow wifi; whatever is left keeps loading inside, in walking order)
+    openEye();
+    $('#intro-ui').classList.add('waiting'); const t0 = seen(), gaveUp = () => seen() - t0 > 11000, early = () => museum.entryReady && seen() - t0 > 5000;   /* (then ~4.5 s of the name: Enter at ~12-13 s; never past ~20 s, the name included) */   // (2026-12-10, his call: 12-14 s, never over 20 s, even on slow wifi; whatever is left keeps loading inside, in walking order)
     // the waiting room: a visitor pass that gets a stamp per hall, butterflies to catch, letters to throw (until the museum is ready)
-    waiting = createLoader({ corner: mapCorner, progress: () => window.__loadP || 0, ready: () => museum.allReady || early() || gaveUp(), sound,   /* (2026-11-29: the plan stays until EVERYTHING is in, so the name hands straight over to 'Enter': no 'Preparing the museum' wait after it) */ lineAt: () => morph && morph.lineAt && morph.lineAt() });
-    morph = playNameMorph(intro.layout, { sound, view: intro.view, quietHold: true, lineReady: true, swarm: true, onGuide: (gx, gy) => cursor.arrive(gx, gy), hold: () => (!museum.allReady && !early() && !gaveUp()) || waiting.active, progress: () => window.__loadP || 0, onDone: () => $('#intro-ui').classList.remove('waiting') });
+    waiting = createLoader({ light: museum.gpu?.tier === 'low' && !DEVICE.mobile, corner: mapCorner, progress: () => window.__loadP || 0, ready: () => museum.allReady || early() || gaveUp(), sound,   /* (2026-11-29: the plan stays until EVERYTHING is in, so the name hands straight over to 'Enter': no 'Preparing the museum' wait after it) */ lineAt: () => morph && morph.lineAt && morph.lineAt() });
+    morph = playNameMorph(intro.layout, { sound, view: intro.view, quietHold: true, lineReady: true, swarm: true, onGuide: (gx, gy) => cursor.arrive(gx, gy), hold: () => (!museum.allReady && !early() && !gaveUp()) || waiting.active, progress: () => window.__loadP || 0, onDone: () => { $('#intro-ui').classList.remove('waiting'); body.classList.add('qv-on'); } });
   }
   if (!intro) {
-    introCanvas.remove(); body.classList.add('no-fluid');
+    introCanvas.remove(); body.classList.add('no-fluid', 'qv-on');
     $('#intro-ui').querySelector('.intro-hint').innerHTML = '<button id="enter-fallback">Enter NavGod</button>';
     $('#enter-fallback').addEventListener('click', () => { $('#intro-ui').remove(); start(); });
   }

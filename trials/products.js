@@ -4,13 +4,15 @@
    buildProduct(id, renderer) -> THREE.Group, centred on x/z, standing on y = 0
    ========================================================= */
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const L = new THREE.TextureLoader();
 let ANISO = 8;
 let KTXLOAD = null;   // set by world.js: (path) => Promise<compressed texture | null> when the picture has a KTX2 copy (sharper on phones, a fraction of the memory)
 export const useKTX = fn => { KTXLOAD = fn; };
-const tex = (p, opts = {}) => (KTXLOAD ? KTXLOAD(p) : Promise.resolve(null)).then(k => k ? (k.colorSpace = THREE.SRGBColorSpace, k.anisotropy = ANISO, Object.assign(k, opts)) : texPic(p, opts));
+const HELD = {}, held = (k, f) => HELD[k] ||= f();   // (2026-12-26) a package that stands in two rooms (Hall 01 and the lounge) shares one set of pictures
+const tex = (p, opts = {}) => held(p + JSON.stringify(opts), () => (KTXLOAD ? KTXLOAD(p) : Promise.resolve(null)).then(k => k ? (k.colorSpace = THREE.SRGBColorSpace, k.anisotropy = ANISO, Object.assign(k, opts)) : texPic(p, opts)));
 const texPic = (p, opts = {}) => new Promise(res => L.load(p, async t => {
   try { await t.image.decode(); } catch (e) {}   // decoded off the main thread now: otherwise the first upload decodes it on the spot (a 3 s freeze, measured)
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; Object.assign(t, opts); res(t);
@@ -18,33 +20,59 @@ const texPic = (p, opts = {}) => new Promise(res => L.load(p, async t => {
 const json = p => fetch(p).then(r => r.json());
 const card = (map, extra = {}) => new THREE.MeshStandardMaterial({ map, roughness: .62, metalness: 0, ...extra });
 const plain = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...extra });
+// (2026-12-25) shared helpers: a data picture (foil maps), a lathe outline with rounded corners, a folded carton with a real lid line
+const dataTex = p => held('data:' + p, async () => { const t = (KTXLOAD && await KTXLOAD(p)) || await texPic(p); t.colorSpace = THREE.NoColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; return t; });
+const foilMat = (map, foil) => { const m = new THREE.MeshStandardMaterial({ map, metalnessMap: foil, roughness: .6, metalness: 1 });   // printed board or steel with his gold as foil (only the foil is lifted: a dark printed gold goes brown as metal)
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, .66, .16) * (.35 + 1.5 * diffuseColor.r), metalnessFactor);\n  roughnessFactor = .6 - .3 * metalnessFactor;'); }; m.customProgramCacheKey = () => 'foil'; return m; };
+const model = p => new Promise((res, rej) => new GLTFLoader().load(p, g => res(g.scene), undefined, rej));
+const rounded = (P, n = 6) => {   // [[radius, height, corner radius], ...] from the bottom up
+  const out = []; P.forEach(([x, y, r = 0], i) => { const p = new THREE.Vector2(x, y), a = P[i - 1], b = P[i + 1]; if (!r || !a || !b) return out.push(p);
+    const A = new THREE.Vector2(a[0], a[1]).sub(p), B = new THREE.Vector2(b[0], b[1]).sub(p), k = Math.min(r, A.length() * .49, B.length() * .49), s0 = p.clone().addScaledVector(A.normalize(), k), s1 = p.clone().addScaledVector(B.normalize(), k);
+    for (let j = 0; j <= n; j++) { const t = j / n, u = 1 - t; out.push(new THREE.Vector2(u * u * s0.x + 2 * u * t * p.x + t * t * s1.x, u * u * s0.y + 2 * u * t * p.y + t * t * s1.y)); } });
+  return out; };
+const carton = (W, H, D, mats, seam = '#000') => {   // softly folded edges, the lid's gap round the top, the fold line at the back
+  const g = new THREE.Group(), b = new THREE.Mesh(new RoundedBoxGeometry(W, H, D, 4, .0012), mats); b.position.y = H / 2; g.add(b);
+  const m = new THREE.MeshBasicMaterial({ color: seam, transparent: true, opacity: .45, depthWrite: false }), ln = (w, h, x, y, z, ry) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); q.position.set(x, y, z); q.rotation.y = ry; g.add(q); };
+  const e = .00012, y = H - .0021; ln(W - .003, .00045, 0, y, D / 2 + e, 0); ln(D - .003, .00045, W / 2 + e, y, 0, Math.PI / 2); ln(D - .003, .00045, -W / 2 - e, y, 0, -Math.PI / 2);
+  return g; };
 const shadowy = o => { o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); return o; };
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.userData.once = true; return t;
 }
 
 // ---------------- Altura: tuck box with a window on the back, three mountain tea bags inside ----------------
 async function altura(base) {
   // v3: the rebuilt faces (Packaging/Altura/master), true size 130 x 95 x 35 mm; die-cut window on the back onto one mountain tag
+  // (2026-12-25) with a glass cup of the tea in front, a mountain sitting on its rim: his "summit in a cup"
   const W = .13, H = .095, D = .035;
-  const [right, left, top, bottom, front, back] = await Promise.all(['right', 'left', 'top', 'bottom', 'front', 'back_cut'].map(n => tex(`${base}altura/v3_${n}.png`)));
-  const g = new THREE.Group();
-  const box = new THREE.Mesh(new RoundedBoxGeometry(W, H, D, 3, .0008),
-    [card(right), card(left), card(top), card(bottom), card(front), card(back, { alphaTest: .5, side: THREE.DoubleSide })]);
-  box.position.y = H / 2; g.add(box);
-  const mint = plain('#cbeee1', { roughness: .9 });
-  const tray = new THREE.Mesh(new THREE.BoxGeometry(W - .003, H - .003, D - .003), [mint, mint, mint, mint, mint, mint].map(m => m.clone()));
-  tray.material.forEach(m => m.side = THREE.BackSide); tray.position.y = H / 2; g.add(tray);
-  const WX0 = 14.5 / 130, WY0 = 19.5 / 95, WX1 = 115.5 / 130, WY1 = 77 / 95;          // window in face fractions
-  const film = new THREE.Mesh(new THREE.PlaneGeometry(W * (WX1 - WX0), H * (WY1 - WY0)),
-    new THREE.MeshStandardMaterial({ roughness: .04, metalness: 0, transparent: true, opacity: .2, depthWrite: false }));   // a clear film: plain transparency (real transmission re-drew the whole museum a second time every frame it was on screen)
-  film.position.set(-(-W / 2 + W * (WX0 + WX1) / 2), H - H * (WY0 + WY1) / 2, -D / 2 + .0008); film.rotation.y = Math.PI; g.add(film);
-  const t = await tex(`${base}altura/v3_tag_green.png`), a = t.image.height / t.image.width, s = W * .78;
-  const tag = new THREE.Mesh(new THREE.PlaneGeometry(s, s * a), new THREE.MeshStandardMaterial({ map: t, alphaTest: .4, side: THREE.DoubleSide, roughness: .8 }));
-  tag.position.set(0, H - H * WY1 + .004 + s * a / 2, -D / 2 + .008); tag.rotation.y = Math.PI; g.add(tag);
-  g.userData.tagTex = t;
-  return shadowy(g);
+  const [right, left, top, bottom, front, back, t] = await Promise.all([...['right', 'left', 'top', 'bottom', 'front', 'back_cut'].map(n => tex(`${base}altura/v3_${n}.png`)), tex(`${base}altura/v3_tag_green.png`)]);
+  const g = new THREE.Group(), pack = carton(W, H, D, [card(right), card(left), card(top), card(bottom), card(front), card(back, { alphaTest: .5, side: THREE.DoubleSide })], '#10231e'); g.add(pack);
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(W - .003, H - .003, D - .003), plain('#cbeee1', { roughness: .9, side: THREE.BackSide })); tray.position.y = H / 2; pack.add(tray);
+  const WX0 = 14.5 / 130, WY0 = 19.5 / 95, WX1 = 115.5 / 130, WY1 = 77 / 95, cx = -(-W / 2 + W * (WX0 + WX1) / 2), cy = H - H * (WY0 + WY1) / 2, ww = W * (WX1 - WX0), wh = H * (WY1 - WY0);          // window in face fractions
+  const clear = new THREE.MeshStandardMaterial({ color: '#000000', roughness: .05, metalness: 0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });   // clear film and glass only add their reflections
+  const film = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), clear); film.position.set(cx, cy, -D / 2 + .0008); film.rotation.y = Math.PI; pack.add(film);
+  const cutM = plain('#e9e2d6', { roughness: .9 });   // the window's cut edge: the board has a thickness
+  for (const [w, h, x, y] of [[ww, .0007, cx, cy + wh / 2], [ww, .0007, cx, cy - wh / 2], [.0007, wh, cx + ww / 2, cy], [.0007, wh, cx - ww / 2, cy]]) { const e = new THREE.Mesh(new THREE.BoxGeometry(w, h, .0009), cutM); e.position.set(x, y, -D / 2 + .0006); pack.add(e); }
+  const a = t.image.height / t.image.width, tagM = new THREE.MeshStandardMaterial({ map: t, alphaTest: .4, side: THREE.DoubleSide, roughness: .8 });
+  const mountain = s => { const m = new THREE.Group(); for (const z of [-.0004, 0, .0004]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(s, s * a), tagM); q.position.set(0, s * a / 2, z); m.add(q); } return m; };   // (card, not paper: three thin layers)
+  [0, 1].forEach(k => { const m = mountain(W * .78); m.position.set(0, H - H * WY1 + .004, -D / 2 + .008 + k * .009); m.rotation.y = Math.PI; pack.add(m); });
+  // the cup: thin blown glass on a saucer, tea inside, the bag on its two strings
+  const cup = new THREE.Group(), add = (geo, m, y = 0, o = 0) => { const q = new THREE.Mesh(geo, m); q.position.y = y; q.renderOrder = o; cup.add(q); return q; }, lathe = (P, n = 72) => new THREE.LatheGeometry(rounded(P), n);
+  const rim = new THREE.MeshStandardMaterial({ color: '#dfeee8', roughness: .08, metalness: 0, transparent: true, opacity: .42, depthWrite: false }), glass = clear.clone(); glass.side = THREE.DoubleSide;
+  add(lathe([[.0001, .0022], [.026, .0022, .003], [.052, .0075, .004], [.0535, .0083, .0006], [.052, .0066, .003], [.026, .0008, .003], [.0001, .0008]]), glass, 0, 3); { const r = add(new THREE.TorusGeometry(.053, .0007, 8, 72), rim, .008, 4); r.rotation.x = Math.PI / 2; }
+  const S = [[.0001, .0030], [.018, .0030, .004], [.030, .013, .012], [.0385, .034, .012], [.0415, .0565]]; add(lathe(S), glass, 0, 5);
+  add(lathe([[.0001, .0050], [.0165, .0050, .004], [.0285, .0140, .012], [.0368, .034, .012], [.0385, .0455]]), new THREE.MeshStandardMaterial({ color: '#c9761c', emissive: '#a85408', emissiveIntensity: .34, roughness: .2, transparent: true, opacity: .74, depthWrite: false }), 0, 2);
+  { const s = add(new THREE.CircleGeometry(.0385, 64), new THREE.MeshStandardMaterial({ color: '#d98a2a', emissive: '#b8620e', emissiveIntensity: .3, roughness: .08, transparent: true, opacity: .7, depthWrite: false }), .0455, 2); s.rotation.x = -Math.PI / 2; }
+  for (const [R0, y, k] of [[.0415, .0565, .00075], [.0385, .0455, .0005], [.018, .0030, .0007]]) { const r = add(new THREE.TorusGeometry(R0, k, 8, 72), rim, y, 4); r.rotation.x = Math.PI / 2; }
+  { const c = new THREE.CatmullRomCurve3([[.0405, .050, 0], [.052, .053, 0], [.0605, .043, 0], [.0565, .029, 0], [.045, .0225, 0], [.0345, .0215, 0]].map(p => new THREE.Vector3(...p))); const tube = new THREE.TubeGeometry(c, 36, .0023, 10); add(tube, glass, 0, 5); add(tube, rim, 0, 4); }
+  { const leaf = plain('#3a2310', { roughness: .95 }), bag = plain('#e4cfa4', { roughness: .9, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide }), str = plain('#f6efe2', { roughness: .9 });
+    const G = new THREE.SphereGeometry(.0105, 20, 14), p = G.attributes.position; for (let i = 0; i < p.count; i++) { const n = 1 + .10 * Math.sin(p.getX(i) * 2100) * Math.cos(p.getZ(i) * 1900 + p.getY(i) * 1700); p.setXYZ(i, p.getX(i) * 1.05 * n, p.getY(i) * .55 * n, p.getZ(i) * .55 * n); } G.computeVertexNormals(); add(G, leaf, .0125, 0);
+    const b = add(new THREE.BoxGeometry(.026, .026, .009, 1, 6, 1), bag, .0205, 1), q = b.geometry.attributes.position; for (let i = 0; i < q.count; i++) { const v = q.getY(i) / .026 + .5; q.setZ(i, q.getZ(i) * (1.2 - v * 1.05)); } b.geometry.computeVertexNormals();
+    for (const x of [-.0105, .0105]) { const c = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, .0335, 0), new THREE.Vector3(x * 1.15, .046, .001), new THREE.Vector3(x * 1.3, .061, .0009)); add(new THREE.TubeGeometry(c, 10, .00035, 5), str, 0, 1); } }
+  { const m = mountain(.082); m.position.set(0, .0535, 0); cup.add(m); }   // sits on the rim, right across the cup
+  pack.position.set(-.028, 0, -.036); pack.rotation.y = Math.PI + .22; cup.position.set(.034, 0, .036); cup.rotation.y = .1;
+  g.add(cup); g.userData.parts = [pack, cup]; g.userData.tagTex = t; return shadowy(g);
 }
 // the mountain tag alone, for the exploded / unboxing shots
 async function alturaTag(base) {
@@ -56,49 +84,27 @@ async function alturaTag(base) {
 // ---------------- Eleftheria: hexagonal cheese box ----------------
 async function cheese(base, open = false) {
   // v5: NO outer box. The package is six wedge cartons (80 mm a side, 50 mm tall) that make the hexagon together.
-  // Their tops spell C-H-E-E-S-E; their outer faces carry the walls (CHEESE front, info + barcode back, monogram sides);
+  // Their tops spell C-H-E-E-S-E; their outer faces carry the walls (CHEESE front, the other five plain yellow with only the logo; info + barcode on the bottom);
   // the cream sticker seals the centre and stays there when a slice is pulled away.
   const R = .08, HT = .05, C = `${base}cheese/v3_`;
-  const [topT, baseT, front, back, sideT, inner, sticker] = await Promise.all(['lid_nobadge', 'base', 'wall_cheese', 'wall_back', 'wall_side', 'wedge_inner_4_E', 'sticker'].map(n => tex(C + n + '.png')));
-  const g = new THREE.Group(), yel = plain('#f1dc98', { roughness: .85, side: THREE.DoubleSide });
+  const [topT, baseT, front, sideT, sticker] = await Promise.all(['lid_nobadge', 'base_info', 'wall_cheese', 'wall_side', 'sticker'].map(n => tex(C + n + '.png')));
+  const g = new THREE.Group();
   const UV = (x, z) => [(x + R) / (2 * R), 1 - (z + R * .866) / (R * 1.732)];
-  const outerFace = { 3: front, 0: back };
+  const outerFace = { 3: front };
   const tri = (P, y, map, flip) => {
     const geo = new THREE.BufferGeometry(), pos = [], uv = []; const pts = flip ? [P[0], P[2], P[1]] : P;
     for (const [x, z] of pts) { pos.push(x, y, z); uv.push(...UV(x, z)); }
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
     return new THREE.Mesh(geo, card(map, { side: THREE.DoubleSide, roughness: .88 }));   // (matte board: the tops were catching the case light as a white glare)
   };
-  // a cheese texture for what's inside: pale butter paste with a few eyes
-  // (2026-12-10, his note: make the cheese better) a real semi-hard paste: warm ivory-gold with a soft grain, round eyes with a shadowed
-  // lip and a glossy floor, a few tiny ones, and a slightly deeper colour toward the rind
-  const cheeseT = canvasTex(1024, 1024, (x, w, h) => {
-    const gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#f6dc8a'); gr.addColorStop(.5, '#f1d27a'); gr.addColorStop(1, '#ecc866'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
-    for (let k = 0; k < 9000; k++) { const v = Math.random(); x.fillStyle = v > .5 ? `rgba(255,248,215,${Math.random() * .12})` : `rgba(190,140,50,${Math.random() * .07})`; x.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3); }
-    const eye = (cx, cy, r) => { x.save(); x.translate(cx, cy); x.scale(1, .86);
-      const rg = x.createRadialGradient(r * .25, r * .3, r * .1, 0, 0, r); rg.addColorStop(0, '#f3d887'); rg.addColorStop(.55, '#d9b05a'); rg.addColorStop(.9, '#9c7428'); rg.addColorStop(1, '#c79a43');
-      x.fillStyle = rg; x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill();
-      x.strokeStyle = 'rgba(255,250,225,.7)'; x.lineWidth = Math.max(1.5, r * .08); x.beginPath(); x.arc(0, 0, r * .96, .4, 2.4); x.stroke();   // the lit lower lip
-      x.fillStyle = 'rgba(255,255,240,.35)'; x.beginPath(); x.ellipse(r * .3, r * .35, r * .22, r * .12, -.5, 0, 7); x.fill(); x.restore(); };   // the glossy floor
-    for (let k = 0; k < 14; k++) eye(Math.random() * w, Math.random() * h, 20 + Math.random() * 46);
-    for (let k = 0; k < 40; k++) eye(Math.random() * w, Math.random() * h, 4 + Math.random() * 7);
-  });
-  cheeseT.wrapS = cheeseT.wrapT = THREE.RepeatWrapping; cheeseT.repeat.set(9, 9);               // extrude UVs are in metres
-  // a height map from the same eyes (dark = sunk), so the holes catch light and shadow instead of being painted on
-  const bumpT = canvasTex(512, 512, (x, w, h) => { x.fillStyle = '#c8c8c8'; x.fillRect(0, 0, w, h);
-    for (let k = 0; k < 5000; k++) { x.fillStyle = `rgba(${Math.random() > .5 ? '255,255,255' : '0,0,0'},${Math.random() * .1})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-    for (let k = 0; k < 26; k++) { const cx = Math.random() * w, cy = Math.random() * h, r = 6 + Math.random() * 22, g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
-      g.addColorStop(0, '#000'); g.addColorStop(.75, '#333'); g.addColorStop(1, 'rgba(200,200,200,0)'); x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); } });
-  bumpT.colorSpace = THREE.NoColorSpace; bumpT.wrapS = bumpT.wrapT = THREE.RepeatWrapping; bumpT.repeat.set(9, 9);
-  const cheeseM = new THREE.MeshStandardMaterial({ map: cheeseT, bumpMap: bumpT, bumpScale: 2.2, roughness: .58, color: '#ffffff' });
+  let paste = null; if (open) try { paste = await model(base + '../assets/models/pk_cheese.glb'); const pm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 }); paste.traverse(o => { if (o.isMesh) o.material = pm; }); } catch (e) {}
   // a soft contact shadow, so every carton sits ON the plinth (the packages cast no real shadows in the cases)
-  const blobT = canvasTex(256, 256, (x, w, h) => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(40,26,10,.55)'); g.addColorStop(.55, 'rgba(40,26,10,.32)'); g.addColorStop(1, 'rgba(40,26,10,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  const blobT = canvasTex(256, 256, (x, w, h) => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(40,26,10,.30)'); g.addColorStop(.55, 'rgba(40,26,10,.16)'); g.addColorStop(1, 'rgba(40,26,10,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
   const blobM = new THREE.MeshBasicMaterial({ map: blobT, transparent: true, depthWrite: false, toneMapped: false });
   const blob = (parent, x, z, r) => { const b = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), blobM); b.rotation.x = -Math.PI / 2; b.position.set(x, .0004, z); b.renderOrder = -1; parent.add(b); return b; };
   // fold creases: a darker hairline where each carton's top meets its walls, so the separate pieces read
   const creaseM = new THREE.MeshBasicMaterial({ color: '#7a6330', transparent: true, opacity: .55, depthWrite: false });
   const board = plain('#ecd894', { roughness: .88 });
-  const inners = await Promise.all(['1_C', '2_H', '3_E', '4_E', '5_S', '6_E'].map(n => tex(C + 'wedge_inner_' + n + '.png')));
   const wedge = (i, opened = false) => {
     const a0 = (-120 + 60 * i) * Math.PI / 180, a1 = (-60 + 60 * i) * Math.PI / 180, r = R * .99, h = HT;
     const P = [[0, 0], [Math.cos(a1) * r, Math.sin(a1) * r], [Math.cos(a0) * r, Math.sin(a0) * r]];
@@ -109,7 +115,7 @@ async function cheese(base, open = false) {
     const body = new THREE.Mesh(new THREE.ExtrudeGeometry(shp, { depth: h - .0016, bevelEnabled: true, bevelThickness: .0008, bevelSize: .0006, bevelSegments: 2 }), board);
     body.rotation.x = -Math.PI / 2; body.position.y = .0008; if (!opened) inn.add(body);
     inn.add(tri(P, h + .0002, topT), tri(P, .0001, baseT, true));
-    const faces = [[P[2], P[1], outerFace[i] || sideT], [P[0], P[2], inners[i]], [P[1], P[0], yel]];
+    const faces = [[P[2], P[1], outerFace[i] || sideT], [P[0], P[2], sideT], [P[1], P[0], sideT]];   // (2026-12-28, his call: the left and right walls are plain yellow with only the logo)
     faces.forEach(([p, q, t], k) => {
       const L = Math.hypot(q[0] - p[0], q[1] - p[1]), sd = new THREE.Mesh(new THREE.PlaneGeometry(L, h), t.isMaterial ? t : card(t, { side: THREE.DoubleSide, roughness: .85 }));
       const nx = -(q[1] - p[1]) / L, nz = (q[0] - p[0]) / L, o = .0007;                     // a hair outside the board
@@ -121,17 +127,7 @@ async function cheese(base, open = false) {
       sd.position.set((p[0] + q[0]) / 2 - nx * o, h / 2, (p[1] + q[1]) / 2 - nz * o); sd.rotation.y = -Math.atan2(q[1] - p[1], q[0] - p[0]) + Math.PI; inn.add(sd);
     });
     if (opened) {                                                                             // the 83 g wedge of cheese inside, now visible
-      const cz2 = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x * .93 + cx * .07, -(z * .93 + cz * .07))));
-      const ch = new THREE.Mesh(new THREE.ExtrudeGeometry(cz2, { depth: h * .86, bevelEnabled: true, bevelThickness: .002, bevelSize: .0015, bevelSegments: 3 }), cheeseM);
-      ch.rotation.x = -Math.PI / 2; ch.position.y = .002; inn.add(ch);
-      // its rind: a thin waxed-gold skin on the outer side, the way a wheel's edge looks once cut
-      { const p = P[1], q = P[2], L = Math.hypot(q[0] - p[0], q[1] - p[1]) * .93, nx = -(q[1] - p[1]) / L, nz = (q[0] - p[0]) / L;
-        const rind = new THREE.Mesh(new THREE.BoxGeometry(L, h * .86, .0016), new THREE.MeshStandardMaterial({ color: '#c99a3a', roughness: .45 }));
-        rind.position.set((p[0] + q[0]) / 2 * .93 + cx * .07, .002 + h * .43, (p[1] + q[1]) / 2 * .93 + cz * .07); rind.rotation.y = -Math.atan2(q[1] - p[1], q[0] - p[0]); inn.add(rind); }
-      // a few crumbs on the plinth beside it
-      const crumbG = new THREE.DodecahedronGeometry(.0022, 0);
-      for (let k = 0; k < 7; k++) { const c = new THREE.Mesh(crumbG, cheeseM); const a = Math.random() * 6.28, d = .036 + Math.random() * .025;
-        c.position.set(Math.cos(a) * d, .0016, Math.sin(a) * d); c.scale.setScalar(.5 + Math.random() * .9); c.rotation.set(Math.random() * 3, Math.random() * 3, 0); piece.add(c); }
+      if (paste) { const ch = paste.clone(); ch.position.y = .0016; inn.add(ch); }   // (2026-12-25) modelled in Blender: real holes, a waxed rind, its crumbs (tools/pack/make_cheese.py)
       // the carton's other walls, thin board, so the cut-away reads as a box
       const bw = new THREE.Mesh(new THREE.ExtrudeGeometry(shp, { depth: .0012, bevelEnabled: false }), board); bw.rotation.x = -Math.PI / 2; inn.add(bw);
     }
@@ -147,7 +143,6 @@ async function cheese(base, open = false) {
   st.rotation.set(-Math.PI / 2, 0, 0); st.position.y = HT + .0005; g.add(st);
   if (open) {                                                       // one slice pulled out and away, its neighbour eased open; the sticker stays put
     const out = pieces[3], [dx, dz] = out.userData.dir; out.position.x += dx * R * 1.05 + .02; out.position.z += dz * R * 1.05; out.rotation.y = -2.0;
-    const half = pieces[2], [hx, hz] = half.userData.dir; half.position.x += hx * .025; half.position.z += hz * .025; half.rotation.y = .06;
   }
   return shadowy(g);
 }
@@ -167,29 +162,33 @@ async function matches(base) {
   slab(W, H - 2 * t, t, [edge, edge, edge, edge, card(striker, { roughness: .95 }), inner], 0, H / 2, D / 2 - t / 2);
   slab(W, H - 2 * t, t, [edge, edge, edge, edge, inner, card(striker, { roughness: .95 })], 0, H / 2, -D / 2 + t / 2);
   // the tray: an open-top box in pink card, slid out 40%
-  const tw = W - .001, th = H - 2 * t - .0004, td = D - 2 * t - .0004, out = W * .42;
-  const tray = new THREE.Group(); tray.position.set(out, t + .0002, 0); g.add(tray);
+  const tw = W - .001, th = H - 2 * t - .0004, td = D - 2 * t - .0004, out = W * .40;
+  const tray = new THREE.Group(); tray.position.set(out, t + .0002, 0); tray.userData.slide = [out, W * .80]; g.add(tray);
   const pink = plain('#e22c76', { roughness: .7 });
   const wall = (w, h, x, y, z, ry) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, .0005), pink); m.position.set(x, y, z); m.rotation.y = ry; tray.add(m); };
   const floor = new THREE.Mesh(new THREE.BoxGeometry(tw, .0005, td), [pink, pink, card(trayFloor), pink, pink, pink]); floor.position.y = .00025; tray.add(floor);
   wall(tw, th, 0, th / 2, td / 2, 0); wall(tw, th, 0, th / 2, -td / 2, 0); wall(td, th, -tw / 2, th / 2, 0, Math.PI / 2);
   const endW = new THREE.Mesh(new THREE.BoxGeometry(td, th, .0005), [pink, pink, pink, pink, card(trayEnd), pink]); endW.position.set(tw / 2, th / 2, 0); endW.rotation.y = Math.PI / 2; tray.add(endW);
   // 25 sticks with pink heads, heads toward the open end
-  const N = 25, stick = new THREE.InstancedMesh(new THREE.BoxGeometry(tw * .84, .0021, .0021), plain('#e8d2a8', { roughness: .9 }), N);
-  const head = new THREE.InstancedMesh(new THREE.SphereGeometry(.0024, 10, 8), plain('#e22c76', { roughness: .55 }), N);
-  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), sh = new THREE.Vector3(1.3, .9, .85);
+  // (2026-12-25) real matches: square-cut aspen with its grain and slightly uneven faces, dipped heads that swell and thin out down the stick
+  const wood = canvasTex(256, 32, (x, w, h) => { x.fillStyle = '#ecd3a4'; x.fillRect(0, 0, w, h); for (let k = 0; k < 90; k++) { x.strokeStyle = `rgba(${140 + Math.random() * 60},${95 + Math.random() * 40},45,${.05 + Math.random() * .22})`; x.lineWidth = .5 + Math.random() * 1.4; const y = Math.random() * h; x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(w * .3, y + Math.random() * 4 - 2, w * .6, y + Math.random() * 4 - 2, w, y); x.stroke(); } });
+  const sg = new THREE.BoxGeometry(tw * .80, .0021, .0021, 8, 1, 1); { const p = sg.attributes.position; for (let i = 0; i < p.count; i++) { const n = Math.sin(p.getX(i) * 900) * .00005; p.setY(i, p.getY(i) + n); p.setZ(i, p.getZ(i) - n); } sg.computeVertexNormals(); }
+  const hg = new THREE.LatheGeometry(rounded([[.00001, -.0031], [.0012, -.0030, .0004], [.0018, -.0012, .001], [.00195, .0008, .0012], [.0013, .0026, .001], [.00001, .0029]], 4), 14); hg.rotateZ(-Math.PI / 2);
+  const N = 30, stick = new THREE.InstancedMesh(sg, new THREE.MeshStandardMaterial({ map: wood, roughness: .85 }), N);
+  const head = new THREE.InstancedMesh(hg, plain('#e02a72', { roughness: .62 }), N);
+  let sx = 0; const q0 = new THREE.Quaternion(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), sh = new THREE.Vector3(1, 1, 1);
   for (let i = 0; i < N; i++) {
-    const row = i % 9, layer = Math.floor(i / 9), z = -td / 2 + .0034 + row * (td - .0068) / 8,   /* (2026-12-10: the outer rows' heads poked through the tray's walls as bumps) */ y = .0029 + layer * .0021,   /* (2026-12-10, his catch: the bottom layer's heads poked out under the drawer as four bumps) */ j = (Math.random() - .5) * .0006;
-    q.setFromEuler(new THREE.Euler(0, (Math.random() - .5) * .03, 0));
-    M.compose(new THREE.Vector3(0, y, z + j), q, s); stick.setMatrixAt(i, M);
-    M.compose(new THREE.Vector3(tw * .4 * (i % 2 ? 1 : -1), y, z + j * .5), q, sh); head.setMatrixAt(i, M);
+    const row = i % 12, layer = Math.floor(i / 12), z = -td / 2 + .0030 + row * (td - .0060) / 11 + (layer % 2) * .0006,   /* (2026-12-10: the outer rows' heads poked through the tray's walls as bumps) */ y = .0029 + layer * .0021,   /* (2026-12-10, his catch: the bottom layer's heads poked out under the drawer as four bumps) */ j = (Math.random() - .5) * .0006;
+    q.setFromEuler(new THREE.Euler(0, (Math.random() - .5) * .03 + (i % 2 ? 0 : Math.PI), 0));
+    M.compose(new THREE.Vector3(-tw * .035 + (sx = (Math.random() - .5) * .0016), y, z + j), q, s); stick.setMatrixAt(i, M);
+    M.compose(new THREE.Vector3(tw * .365 + sx, y, z + j), q0, sh); head.setMatrixAt(i, M);
   }
   tray.add(stick, head);
   return shadowy(g);
 }
 
 // ---------------- Playable: kraft hanger box (hook + handle slot), white logo front, red logo back ----------------
-async function playable(base) {
+async function playable(base, shirt = true) {
   // v3: hanger box 300 x 240 x 50 mm (388 mm with hook), outline from his dieline; gussets, base and swing tag from master faces
   const d = await json(base + 'playable/v3_dims.json'), P = `${base}playable/v3_`;
   const [front, back, sSize, sCare, baseT, tagF, tagB] = await Promise.all(['front', 'back', 'side_size', 'side_care', 'base', 'tag_front', 'tag_back'].map(n => tex(P + n + '.png')));
@@ -216,13 +215,21 @@ async function playable(base) {
   const gus = (t, x, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(T, B), card(t, { roughness: .85 })); m.position.set(x, B / 2, 0); m.rotation.y = ry; g.add(m); };
   gus(sCare, W / 2 + .0003, Math.PI / 2); gus(sSize, -W / 2 - .0003, -Math.PI / 2);
   const bs = new THREE.Mesh(new THREE.PlaneGeometry(W, T), card(baseT, { roughness: .85 })); bs.rotation.x = Math.PI / 2; bs.position.y = -.0002; g.add(bs);
-  // the red swing tag on a cotton string from the hook
-  const tw = .05, th = .09, tag = new THREE.Group();
-  const tf = new THREE.Mesh(new THREE.PlaneGeometry(tw, th), card(tagF, { alphaTest: .5, roughness: .7 })); tf.position.z = .0003;
-  const tb = new THREE.Mesh(new THREE.PlaneGeometry(tw, th), card(tagB, { alphaTest: .5, roughness: .7 })); tb.rotation.y = Math.PI; tb.position.z = -.0003;
-  tag.add(tf, tb); tag.position.set(W * .16, H - .2, T / 2 + .005); tag.rotation.set(0, -.25, .12); g.add(tag);
-  const str = new THREE.Mesh(new THREE.CylinderGeometry(.0005, .0005, .095, 6), plain('#f2ece0'));
-  str.position.set(W * .1, H - .115, T / 4 + .003); str.rotation.set(-.45, 0, .5); g.add(str);
+  // the red swing tag: a stiff card with a metal eyelet, on a twisted cotton string looped through the handle
+  const tw = .05, th = .09, tag = new THREE.Group(), tagRed = plain('#9c1717', { roughness: .8 });
+  for (const [t, z, ry] of [[tagF, .0006, 0], [tagB, -.0006, Math.PI]]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(tw, th), card(t, { alphaTest: .5, roughness: .7 })); q.position.z = z; q.rotation.y = ry; tag.add(q); }
+  for (const z of [-.0003, 0, .0003]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(tw, th), card(tagF, { alphaTest: .5, color: '#7d1410', side: THREE.DoubleSide })); q.position.z = z; tag.add(q); }   // the card's thickness
+  const eye = new THREE.Mesh(new THREE.TorusGeometry(.0026, .0007, 8, 20), new THREE.MeshStandardMaterial({ color: '#d8b566', metalness: 1, roughness: .3 })); eye.position.set(0, th / 2 - .0075, .0008); tag.add(eye);
+  const tx = W * .16, ty = H - .2, tz = T / 2 + .0035; tag.position.set(tx, ty, tz); tag.rotation.set(-.02, 0, .1); g.add(tag);
+  { const e = new THREE.Vector3(tx - Math.sin(.1) * (th / 2 - .0075), ty + Math.cos(.1) * (th / 2 - .0075), tz + .001), sy = (1 - d.slot[0][1]) * H + .004, cot = plain('#efe6d4', { roughness: .95 });
+    for (const o of [-1, 1]) { const c = new THREE.CatmullRomCurve3([e, new THREE.Vector3(e.x - .004 + o * .0022, (e.y + sy) / 2 + .004, T / 2 + .004), new THREE.Vector3(e.x - .012 + o * .003, sy - .012, T * .3), new THREE.Vector3(e.x - .014 + o * .002, sy + .012, tt / 2 + .0012), new THREE.Vector3(e.x - .014, sy + .006, -.001)]); g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 28, .0007, 6), cot)); }
+    const kn = new THREE.Mesh(new THREE.SphereGeometry(.0017, 10, 8), cot); kn.position.copy(e).add(new THREE.Vector3(-.0008, .006, .0006)); g.add(kn);
+    const sw = new THREE.Group(), pv = new THREE.Vector3(e.x - .014, sy + .006, 0); sw.name = 'swing_tag'; sw.position.copy(pv); g.children.filter(c => c === tag || c === kn || c.material === cot).forEach(c => { c.position.sub(pv); sw.add(c); }); g.add(sw); }   // (tag, string and knot turn together about the handle)
+  // the shirt it carries, folded in front of it, his logo printed on the chest
+  if (shirt) try { const all = await model(base + '../assets/models/pk_tee.glb'); let f = null; all.traverse(o => { if (o.isMesh && (o.name.startsWith('fold') || o.parent?.name === 'fold')) f = o; });
+    if (f) { const logo = await tex(base + 'playable/v2_logo_white.png'), box = new THREE.Group(), tee = new THREE.Group(); box.add(...g.children.slice()); f.removeFromParent(); f.position.set(0, 0, 0); f.material = new THREE.MeshStandardMaterial({ vertexColors: true, color: '#b5281f', roughness: 1 }); tee.add(f);
+      const lw = .105, la = logo.image.height / logo.image.width, lp = new THREE.Mesh(new THREE.PlaneGeometry(lw, lw * la), card(logo, { alphaTest: .35, roughness: .9 })); lp.rotation.x = -Math.PI / 2; lp.position.set(0, .0455, .062); tee.add(lp);
+      tee.scale.setScalar(.92); tee.position.set(.03, 0, .165); tee.rotation.y = -.16; box.position.z = -.075; g.add(box, tee); g.userData.parts = [box, tee]; } } catch (e) {}
   return shadowy(g);
 }
 
@@ -291,37 +298,23 @@ async function kazaar(base) {
 
 // ---------------- Kazaar v2, real size: 750 ml bottle (75 mm x 306 mm) wearing his vector label; gift box 95 x 95 x 310 mm ----------------
 async function kazaarBottle(base) {
-  const d = await json(base + 'kazaar/dims.json'), v = await json(base + 'kazaar/v2.json');
-  const label = await tex(base + 'kazaar/v2_label_wrap.jpg');
-  const R = v.r / 1000, Htot = v.h / 1000;
-  const k = Htot / d.profile[d.profile.length - 1][0];                  // his bottle silhouette, scaled to 306 mm tall
-  const kr = R / 1.0;                                                     // body radius = 1.0 in the profile
-  const pts = d.profile.map(([y, rr]) => new THREE.Vector2(Math.max(rr * kr, .0001), Htot - y * k)).reverse();
-  const g = new THREE.Group();
-  const glassBlack = new THREE.MeshPhysicalMaterial({ color: '#0b0a08', roughness: .32, metalness: .15, clearcoat: .8, clearcoatRoughness: .18 });
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 128), glassBlack));
-  // the closure: the lathe's mouth is open, so seat a matte black screw cap with a gold band on the neck
-  const top = pts.reduce((a, b) => b.y > a.y ? b : a), capR = Math.max(top.x, .011) * 1.12, capH = .03;
-  const capM = new THREE.MeshPhysicalMaterial({ color: '#0a0907', roughness: .55, metalness: .1, clearcoat: .3 });
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(capR, capR, capH, 64), capM); cap.position.y = top.y - capH / 2 + .006; g.add(cap);
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(capR * 1.01, capR * 1.01, .003, 64, 1, true), new THREE.MeshStandardMaterial({ color: '#aa8800', metalness: .9, roughness: .3 }));
-  ring.position.y = top.y - capH + .009; g.add(ring);
-  // the label: 150 mm tall, its foot 22 mm above the base; the rhino panel faces the front (+z)
-  label.wrapS = THREE.RepeatWrapping; label.offset.x = v.front_u - .0; label.repeat.x = 1;
-  label.offset.x = v.front_u;                                             // u=0 faces +z: shift so the front panel's centre sits there
-  const LH = v.label_h / 1000;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.002, R * 1.002, LH, 192, 1, true),
-    new THREE.MeshPhysicalMaterial({ map: label, roughness: .62, metalness: 0, clearcoat: .25, clearcoatRoughness: .5 }));
-  band.position.y = .030 + LH / 2; g.add(band);
-  return g;
+  // (2026-12-25) a METAL bottle (his correction: never glass): black coated steel with rolled edges, a turned cap, a gold collar, his gold printed as foil
+  const v = await json(base + 'kazaar/v2.json'), [label, foil] = await Promise.all([tex(base + 'kazaar/v2_label_wrap.jpg'), dataTex(base + 'kazaar/foil_label_wrap.jpg')]);
+  const R = v.r / 1000, Ht = v.h / 1000, g = new THREE.Group(), add = (geo, m, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); return o; };
+  const steel = new THREE.MeshStandardMaterial({ color: '#4b463e', roughness: .3, metalness: 1 }), gold = new THREE.MeshStandardMaterial({ color: '#d9a92e', roughness: .24, metalness: 1 });
+  add(new THREE.LatheGeometry(rounded([[.0001, .0016], [R - .008, .0016], [R - .005, 0, .001], [R, .001, .004], [R, .186, .02], [R * .955, .223, .02], [R * .895, .2465, .0045], [.0222, .2492, .0025], [.0205, .2525, .001], [.0205, .262]]), 96), steel);
+  add(new THREE.CylinderGeometry(.0213, .0213, .0036, 96, 1), gold, .2648);
+  add(new THREE.LatheGeometry(rounded([[.0204, .2668], [.0212, .2668, .0004], [.0212, Ht, .0022], [.0165, Ht, .0006], [.0158, Ht - .0007, .0005], [.0001, Ht - .0007]]), 96), new THREE.MeshStandardMaterial({ color: '#45403a', roughness: .36, metalness: 1 }));
+  for (const t of [label, foil]) { t.wrapS = THREE.RepeatWrapping; t.offset.x = v.front_u; }   // u=0 faces +z: shift so the front panel's centre sits there
+  const LH = v.label_h / 1000, band = add(new THREE.CylinderGeometry(R + .00012, R + .00012, LH, 160, 1, true), foilMat(label, foil), .030 + LH / 2);
+  band.userData.sharp = 1; return g;
 }
 async function kazaar2(base) {
-  const g = new THREE.Group(); const bottle = await kazaarBottle(base);
-  const f = await Promise.all(['right', 'left', 'top', 'bottom', 'front', 'back'].map(n => tex(`${base}kazaar/v2_box_${n}.jpg`)));
-  const box = new THREE.Mesh(new RoundedBoxGeometry(.095, .31, .095, 3, .001), f.map(t => card(t, { roughness: .5 })));
-  box.position.set(-.068, .155, -.04); box.rotation.y = .32;
-  bottle.position.set(.055, 0, .03); bottle.rotation.y = -.25;
-  g.add(box, bottle); return shadowy(g);
+  const N = ['right', 'left', 'top', 'bottom', 'front', 'back'], g = new THREE.Group(); const [bottle, f, m] = await Promise.all([kazaarBottle(base), Promise.all(N.map(n => tex(`${base}kazaar/v2_box_${n}.jpg`))), Promise.all(N.map(n => n === 'bottom' ? null : dataTex(`${base}kazaar/foil_box_${n}.jpg`)))]);
+  const box = carton(.095, .31, .095, f.map((t, i) => m[i] ? foilMat(t, m[i]) : card(t)));
+  box.position.set(-.060, 0, -.035); box.rotation.y = .32;
+  bottle.position.set(.056, 0, .03); bottle.rotation.y = -.25;
+  g.add(box, bottle); g.userData.parts = [box, bottle]; return shadowy(g);
 }
 const kazaarHero = async base => shadowy(await kazaarBottle(base));
 // open box: the tuck lid lifted and tilted, the bottle rising out (about 45% clear of the box)
@@ -343,7 +336,7 @@ async function kazaarOpen(base) {
   g.add(box, bottle, lid); return shadowy(g);
 }
 
-const BUILD = { altura, altura_tag: alturaTag, cheese, cheese_open: b => cheese(b, true), matches, playable, donut, donut_open: b => donut(b, true), donut_laid: b => donut(b, true, true), kazaar: kazaar2, kazaar_bottle: kazaarHero, kazaar_open: kazaarOpen };
+const BUILD = { altura, altura_tag: alturaTag, cheese, cheese_open: b => cheese(b, true), matches, playable, playable_box: b => playable(b, false), donut, donut_open: b => donut(b, true), donut_laid: b => donut(b, true, true), kazaar: kazaar2, kazaar_bottle: kazaarHero, kazaar_open: kazaarOpen };
 export const PRODUCTS = {
   altura: { name: 'altura', sub: 'mountain dip tea' },
   altura_tag: { name: 'altura', sub: 'mountain dip tag' },

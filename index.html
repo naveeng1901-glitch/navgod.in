@@ -28,7 +28,7 @@
 <meta name="theme-color" content="#060202">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,600;9..144,900&family=Playfair+Display:wght@900&family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Inter:wght@200;400;500;600;700;800&family=Instrument+Serif:ital@0;1&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;1,6..96,400;1,6..96,500&family=Hanken+Grotesk:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,600;9..144,900&family=Playfair+Display:wght@900&family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Inter:wght@200;400;500;600;700;800&family=Instrument+Serif:ital@0;1&family=Patrick+Hand&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;1,6..96,400;1,6..96,500&family=Hanken+Grotesk:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500&family=Fraunces:ital,opsz,wght,SOFT,WONK@1,9..144,400,100,1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/main.css">
 <script>
@@ -51,6 +51,9 @@
 </script>
 </head>
 <body data-state="intro">
+<!-- (2026-12-29) the first visit starts with the eye shut: main.js opens it (js/eyelids.js). Takes itself away after 9 s if the page never gets that far -->
+<style>#lid0{position:fixed;inset:0;z-index:97;background:#070505;pointer-events:none;animation:lid0 .6s 9s forwards}@keyframes lid0{to{opacity:0;visibility:hidden}}@media (prefers-reduced-motion:reduce){#lid0{display:none}}</style>
+<script>(function(){try{if(location.hash)return}catch(e){}var d=document.createElement('div');d.id='lid0';document.body.prepend(d)})()</script>
 
 <!-- the museum -->
 <canvas id="world" aria-label="NavGod museum, an interactive 3D space"></canvas>
@@ -90,6 +93,7 @@
 <button id="turn-left" class="turn" type="button" aria-label="Back"><svg class="ink" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path class="ring" d="M24 3.5c11.6-.4 20.6 8.7 20.4 20.3C44.2 35 35.6 44.6 24.2 44.5 12.6 44.4 3.4 35.6 3.6 24 3.8 12.9 12.6 3.9 24 3.5Z"/><path class="chev" d="m27 17-7 7 7 7"/></svg><i class="nl">Back</i></button>
 <button id="turn-right" class="turn" type="button" aria-label="Next"><svg class="ink" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path class="ring" d="M24 3.5c11.6-.4 20.6 8.7 20.4 20.3C44.2 35 35.6 44.6 24.2 44.5 12.6 44.4 3.4 35.6 3.6 24 3.8 12.9 12.6 3.9 24 3.5Z"/><path class="chev" d="m21 17 7 7-7 7"/></svg><i class="nl">Next</i></button>
 <p id="work-sign" aria-hidden="true"></p>
+<div id="dj-panel" role="group" aria-label="The decks" hidden><div class="dj-row"></div><button id="dj-hold" type="button">Hold, then let go</button></div>
 <p id="guide" role="status" aria-live="polite"></p>
 <div id="arch-card" aria-live="polite">
   <small id="ac-k">you are facing</small>
@@ -163,7 +167,6 @@
     <li><b>Final</b><span>the finished work + mockups</span></li>
   </ol>
   <div id="ex-records" hidden><span class="rec-k">put a record on</span><div class="rec-row"></div></div>
-  <div id="ex-pages" hidden><button id="pg-prev" type="button">‹ back</button><span id="pg-label"></span><button id="pg-next" type="button">turn ›</button></div>
   <button id="ex-view" type="button">View the project <span>→</span></button>
   <p class="learned"><i></i>the butterfly learned this colour <code id="ex-hex"></code></p>
   <nav class="ex-nav" aria-label="Walk through the works">

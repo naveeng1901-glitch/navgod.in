@@ -28,7 +28,7 @@ function paperTexture(work, w, d) {
   x.fillText(work.title, c.width * .08, c.height * .68);
   x.font = `500 ${Math.round(c.width * .035)}px Inter, sans-serif`; x.globalAlpha = .55;
   x.fillText(work.cat.toUpperCase(), c.width * .08, c.height * .78);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.once = true;
   return t;
 }
 

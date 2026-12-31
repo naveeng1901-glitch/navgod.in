@@ -28,7 +28,9 @@ const imgReady = new Promise(res => { const im = new Image(); im.decoding = 'asy
 export const topviewReady = () => imgReady;
 
 // cut once into: the whole picture, its night version, and each room alone (with a little margin, so walls are included)
-let LAYERS = null;
+let LAYERS = null, LIVE = 0;
+// (2026-12-26) the last loader on screen gone: its picture cut into rooms (38 MB) goes too. The closing credits cut it again, under black.
+const letGo = () => { if (--LIVE > 0 || !LAYERS) return; for (const c of [LAYERS.base, LAYERS.night, ...LAYERS.lit.flatMap(l => l.made ? [l.made.c] : [])]) c.width = c.height = 0; LAYERS = null; };
 function layers() {
   if (LAYERS || !IMG) return LAYERS;
   const N = Math.min(matchMedia('(pointer: coarse)').matches ? 1536 : 2048, IMG.naturalWidth || 1536), k = N / (HALF * 2), P = ([u, v]) => [(u + HALF) * k, (v + HALF) * k];
@@ -36,7 +38,8 @@ function layers() {
   const base = mk(N, N); base.getContext('2d').drawImage(IMG, 0, 0, N, N);
   const night = mk(N, N); { const c = night.getContext('2d'); c.drawImage(base, 0, 0); c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(14,10,9,.74)'; c.fillRect(0, 0, N, N); }
   const pad = 7 * k;   // ~1 m round each room: its walls and the doorway jambs light with it
-  const lit = PLAN.rooms.map(r => {
+  const lit = PLAN.rooms.map(r => { const o = { made: null, get p() { return o.made ||= cut(r); } }; return o; });   // (2026-12-29) each lit room is cut out when its light comes on, not all six while the eye is opening
+  function cut(r) {
     const pts = r.fill.map(P), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const bx = Math.max(0, Math.floor(Math.min(...xs) - pad)), by = Math.max(0, Math.floor(Math.min(...ys) - pad));
     const c = mk(Math.min(N, Math.max(...xs) + pad) - bx, Math.min(N, Math.max(...ys) + pad) - by), g = c.getContext('2d');
@@ -44,20 +47,21 @@ function layers() {
     g.fillStyle = '#000'; g.fill(); g.lineJoin = 'round'; g.lineWidth = pad * 2; g.strokeStyle = '#000'; g.stroke();
     g.globalCompositeOperation = 'source-in'; g.drawImage(base, 0, 0);
     return { c, bx, by };
-  });
+  }
   return (LAYERS = { N, base, night, lit });
 }
 
 /* { progress, ready, sound }: loading. corner(): { x, y, s } (CSS px: the corner map's centre, and px per plan unit) — when
    ready the picture flies there and waits, as the map, until enter(). Without corner it folds into the centre and goes.
    { dark, auto: ms to light every room, bgIn, onFolded, z }: the closing credits. { settled }: already lit, in the middle. */
-export function createLoader({ progress, ready, sound, dark, auto, z, bgIn, onFolded, settled, corner } = {}) {
+export function createLoader({ progress, ready, sound, dark, auto, z, bgIn, onFolded, settled, corner, light } = {}) {
   const PAPER = dark ? '#0a0807' : '#ece8e2';
   if (auto) progress = () => (performance.now() - t0) / auto;
-  const dpr = Math.min(devicePixelRatio || 1, 2), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dpr = Math.min(devicePixelRatio || 1, light ? 1 : 2), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cv = document.createElement('canvas'); cv.id = 'ink-plan';
   cv.style.cssText = `position:fixed;inset:0;width:100%;height:100%;z-index:${z ?? 24};touch-action:none` + (dark || settled ? ';pointer-events:none' : '');
   document.body.appendChild(cv); if (!dark && !settled) document.body.classList.add('ink-loading');
+  LIVE++; let held = true; const done = () => { if (held) { held = false; letGo(); } };
   const x = cv.getContext('2d');
   let W = 0, H = 0;
   const resize = () => { W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr); if (parked) wake(); };
@@ -107,7 +111,7 @@ export function createLoader({ progress, ready, sound, dark, auto, z, bgIn, onFo
       x.globalAlpha = a0;
       if (all) x.drawImage(L.base, ox, oy, side, side);
       else { x.drawImage(L.night, ox, oy, side, side);
-        state.forEach((s, i) => { if (g[i] <= .001) return; const p = L.lit[i]; x.globalAlpha = a0 * g[i]; x.drawImage(p.c, ox + p.bx * f, oy + p.by * f, p.c.width * f, p.c.height * f); }); }
+        state.forEach((s, i) => { if (g[i] <= .001) return; const p = L.lit[i].p; x.globalAlpha = a0 * g[i]; x.drawImage(p.c, ox + p.bx * f, oy + p.by * f, p.c.width * f, p.c.height * f); }); }
       // a warm bloom as each light comes on
       x.globalCompositeOperation = dark ? 'lighter' : 'source-over';
       state.forEach(s => { const b = bloomOf(s, now) * a0; if (b <= .01) return;
@@ -124,7 +128,7 @@ export function createLoader({ progress, ready, sound, dark, auto, z, bgIn, onFo
     }
     if (dark && !doneAt && shown > .995 && state.every(s => s.litT && now - s.litT > 900)) doneAt = now;
     if (doneAt && !corner && fold >= 1 && !gone) { gone = true;
-      if (dark) { destroyed = true; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = PAPER; x.fillRect(0, 0, W, H); onFolded?.(); return; }
+      if (dark) { destroyed = true; done(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = PAPER; x.fillRect(0, 0, W, H); onFolded?.(); return; }
       setTimeout(destroy, 60); return; }
     // nothing moving (parked in the corner, or settled and lit): stop drawing until something changes
     const still = !fly && !dis && L && picA >= 1 && (where === 'corner' || settled) && state.every(s => s.litT && now - s.litT > 2600);
@@ -132,7 +136,7 @@ export function createLoader({ progress, ready, sound, dark, auto, z, bgIn, onFo
     raf = requestAnimationFrame(frame);
   }
   const wake = () => { parked = false; if (!raf && !destroyed) raf = requestAnimationFrame(frame); };
-  function destroy() { if (destroyed) return; destroyed = true; cancelAnimationFrame(raf); document.body.classList.remove('ink-loading'); removeEventListener('resize', resize); cv.remove(); }
+  function destroy() { if (destroyed) return; destroyed = true; cancelAnimationFrame(raf); document.body.classList.remove('ink-loading'); removeEventListener('resize', resize); cv.remove(); done(); }
   resize(); imgReady.then(wake); raf = requestAnimationFrame(frame);
   return { get active() { return !gone; }, get destroyed() { return destroyed; }, destroy, canvas: cv,
     get parked() { return where === 'corner' && !fly; },
@@ -142,6 +146,6 @@ export function createLoader({ progress, ready, sound, dark, auto, z, bgIn, onFo
     dissolve(ms = 2200) { return new Promise(res => { if (destroyed) return res(); dis = { t0: performance.now(), ms, res }; wake(); }); },
     skip() { if (!gone) { gone = true; destroy(); } },
     fade(ms = 1200) { if (!cv.isConnected) return; destroyed = true; cancelAnimationFrame(raf); cv.style.transition = `opacity ${ms}ms ease`; cv.style.opacity = 0; gone = true;
-      setTimeout(() => { removeEventListener('resize', resize); cv.remove(); }, ms + 50); },
+      setTimeout(() => { removeEventListener('resize', resize); cv.remove(); done(); }, ms + 50); },
   };
 }

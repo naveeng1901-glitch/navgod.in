@@ -30,7 +30,8 @@ if (DEVICE.mobile) {
   const shrink = t => {
     const src = t._full || t.image; if (!src || t.isCompressedTexture || t.isVideoTexture || t.isDataTexture) return;
     const isC = typeof HTMLCanvasElement !== 'undefined' && src instanceof HTMLCanvasElement, isI = !isC && ((typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap) || (typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement && src.complete && src.naturalWidth));
-    const lim = isC ? LIM_C : LIM_I; if (!(isC || isI) || !area(src) || area(src) <= lim) return;
+    const lim = src.__lim || (isC ? LIM_C : LIM_I);   /* (2026-12-28: __lim = a drawing that needs more: the ring's live weave, updated in strips, never got its new parts once shrunk and froze or went black; the floor veins broke into dots) */
+    if (!(isC || isI) || !area(src) || area(src) <= lim) return;
     t._full = src; t._ups = (t._ups || 0) + 1;
     const k = Math.sqrt(lim / area(src)), c = t._small || (t._small = document.createElement('canvas'));
     c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
@@ -39,6 +40,10 @@ if (DEVICE.mobile) {
   const d = Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'needsUpdate');
   if (d && d.set) Object.defineProperty(THREE.Texture.prototype, 'needsUpdate', { configurable: true, get: d.get, set(v) { if (v === true && this._freed) { if (!(this.image instanceof HTMLElement || this.image instanceof ImageBitmap)) return; this._freed = false; } if (v === true) { try { shrink(this); } catch (e) {} } d.set.call(this, v); } });
   DEVICE.freeCanvases = () => { let n = 0; for (const t of big) if (t._ups === 1 && t._full) { t._full.width = t._full.height = 0; t._full = null; n++; } big.clear(); return n; };
+}
+else {   // (2026-12-26) computers: a drawing whose canvas was let go (world.freePictures) is on the card already; it must never be sent again, empty
+  const d = Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'needsUpdate');
+  if (d && d.set) Object.defineProperty(THREE.Texture.prototype, 'needsUpdate', { configurable: true, get: d.get, set(v) { if (v === true && this._freed) { if (!(this.image instanceof HTMLElement || this.image instanceof ImageBitmap)) return; this._freed = false; } d.set.call(this, v); } });
 }
 document.documentElement.dataset.device = DEVICE.kind;   // CSS: html[data-device=phone] ...
 
@@ -83,9 +88,17 @@ export function setVol(el, v) {
   v = Math.max(0, Math.min(1, v || 0)); el._vol = v;
   if (!VOL_FIXED) { el.volume = v; return; }
   if (!el._g) {
-    try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); const src = AC.createMediaElementSource(el); el._g = AC.createGain(); src.connect(el._g); el._g.connect(AC.destination); }
+    try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); const src = el._src = AC.createMediaElementSource(el); el._g = AC.createGain(); src.connect(el._g); el._g.connect(AC.destination); }
     catch (e) { el._g = null; el._gBad = true; }
   }
   if (el._g) { el._g.gain.value = v; wakeAC(); } else el.muted = v < .02;   // (no Web Audio: at least silent when it should be)
 }
 export const getVol = el => el._vol ?? el.volume;
+// (2026-12-26) After Hours' decks: a filter that can take the low end out of a song (hold the big button, let go). Only for the lounge's own records, made in the
+// click that picks one (never on the TV's video: a source like this once froze it). hz: 20 = nothing taken away
+export const audioCtx = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (!VOL_FIXED && !AC._woken) { AC._woken = true; for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, wakeAC, { passive: true }); } wakeAC(); return AC; } catch (e) { return null; } };      // (2026-12-28) the same one for sounds made on the spot
+export function bassCut(el, hz, k = .05) {
+  if (!el._hp) { if (el._hpBad || hz < 30) return; try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (!VOL_FIXED) for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, wakeAC, { passive: true });
+      const f = AC.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 20; f.Q.value = .8; const src = el._src || (el._src = AC.createMediaElementSource(el)); src.disconnect(); src.connect(f); f.connect(el._g || AC.destination); el._hp = f; wakeAC(); } catch (e) { el._hpBad = true; return; } }
+  el._hp.frequency.setTargetAtTime(Math.max(20, hz), AC.currentTime, k);
+}

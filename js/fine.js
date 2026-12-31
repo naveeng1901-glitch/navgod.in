@@ -10,6 +10,7 @@ export function fine(world) {
   U = { value: f !== null ? +f : DEVICE.mobile ? (old ? 0 : 1) : world.gpu.tier === 'high' ? 1 : 0 };
   let slow = 0, last = 0;
   if (f === null && U.value) (world.tickers ||= []).push(t => { if (!world.entered || t - last < 1) return; last = t; if (!world.fps || document.hidden) return;
+    const g = world._gateQ; if (world._pending?.length || (g && (g.pend?.length || g.wait?.length || g.warm?.length))) { slow = 0; return; }   // (2026-12-26) things still coming in: that is the loading, not the device
     slow = world.fps < 40 ? slow + 1 : Math.max(0, slow - 1); if (slow >= 4) { U.value = 0; slow = -1e9; } });
   return U;
 }

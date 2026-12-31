@@ -12,7 +12,6 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t < .5 ? 4 *
 const sm = (a, b, v) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const bump = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
-const SLOW = (() => { try { return +new URLSearchParams(location.search).get('metaslow') || 1; } catch (e) { return 1; } })();   // DEV ONLY: slow motion for checking
 
 function drawCrisp(g, x, y, s, open, a, rot = 0) {   // the full-colour butterfly (same drawing as the cursor); open 1 = spread, ~.1 = folded up
   if (a <= .01) return;
@@ -151,7 +150,7 @@ export function createMetamorph(cursorScale = 4.2) {
     const res = {}; res.cocooned = new Promise(r => (res._c = r));
     scene = now => {
       if (phase === 'spin') {
-        const t = (now - T0) / 1000 / SLOW;
+        const t = (now - T0) / 1000;
         // lands: the flapping slows, it settles, the wings fold up over its back
         const land = sm(0, .6, t), fold = sm(.55, 1.15, t), spun = sm(1.1, 3.3, t), shade = sm(3.0, 3.8, t);
         const flap = (1 - land) * Math.abs(Math.cos(t * 12)) + land;
@@ -161,7 +160,7 @@ export function createMetamorph(cursorScale = 4.2) {
         if (shade > .6) silk(x, y, 1, (1 - shade) * 1.2 + .15);   // the last silk still shows a little over the shading
         if (t > 3.85 && res._c) { res._c(); res._c = null; }
       } else {
-        const t = (now - h0) / 1000 / SLOW;
+        const t = (now - h0) / 1000;
         const rot = twitch(t - .6), lift = ease(sm(2.0, 2.5, t)), crack = sm(1.45, 1.95, t), free = sm(3.4, 4.2, t), crawl = sm(4.1, 6.0, t);
         glow(x, y, sm(0, .5, t) * (1 - free), now);
         hangThread(x, y, 1 - free, rot, now);
@@ -174,7 +173,7 @@ export function createMetamorph(cursorScale = 4.2) {
           const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy) || 1;
           return [p[0] + dx * kk - dy / d * wav, p[1] + dy * kk + dx / d * wav];
         });
-        const wa = sm(2.25, 2.5, t) * (1 - sm(0, 1, fadeT ? (now - fadeT) / 650 / SLOW : 0));
+        const wa = sm(2.25, 2.5, t) * (1 - sm(0, 1, fadeT ? (now - fadeT) / 650 : 0));
         // lower half of the cocoon over the worm (it is inside), top half lifting away on a hinge
         drawWorm(sk, cpw.w * (.6 + .4 * crawl), wa, 23, now, look);
         const fall = free * free;
@@ -182,7 +181,7 @@ export function createMetamorph(cursorScale = 4.2) {
         if (crack < 1) pencil(g, crackAt(x, y, crack), .8, crack, 61, 1.4);
         else drawCocoon(x + lift * 16 + fall * 40, y - lift * 22 - fall * 60, 1 - free, rot - lift * .7 - fall * 1.2, ABOVE);
         if (crawl >= 1 && !fadeT) { fadeT = now; res._h && res._h('handoff'); }
-        if (fadeT && now - fadeT > 700 * SLOW) { res._h && res._h('done'); res._h = null; stop(); }
+        if (fadeT && now - fadeT > 700) { res._h && res._h('done'); res._h = null; stop(); }
       }
     };
     res.hatch = getWorm => new Promise(r => {
@@ -203,7 +202,7 @@ export function createMetamorph(cursorScale = 4.2) {
     res.cocooned = new Promise(r => (res._c = r));
     scene = now => {
       if (phase === 'spin') {
-        const t = (now - T0) / 1000 / SLOW;
+        const t = (now - T0) / 1000;
         // the worm (in pencil over CenterPiece's own) crawls to the middle, curls up, and spins itself a cocoon
         const crawl = ease(sm(.2, 1.8, t)), tgt = curled(x, y, n), spun = sm(1.6, 3.6, t), shade = sm(3.3, 4.0, t);
         const sk = pts0.map((p, i) => { const kk = clamp(crawl * 1.35 - i / n * .35, 0, 1); return [p[0] + (tgt[i][0] - p[0]) * ease(kk), p[1] + (tgt[i][1] - p[1]) * ease(kk)]; });
@@ -212,7 +211,7 @@ export function createMetamorph(cursorScale = 4.2) {
         drawCocoon(x, y, shade);
         if (t > 4.05 && res._c) { res._c(); res._c = null; }
       } else {
-        const t = (now - b0) / 1000 / SLOW;
+        const t = (now - b0) / 1000;
         // it glows, twitches, cracks; the top lifts and a crisp butterfly climbs out, unfolds its wings and goes
         const rot = twitch(t - .3), crack = sm(1.0, 1.4, t), lift = ease(sm(1.4, 1.8, t)), climb = ease(sm(1.6, 2.3, t)), unfold = ease(sm(2.2, 2.8, t)), gone = sm(2.6, 3.2, t);
         glow(x, y, sm(0, .4, t) * (1 - gone), now);

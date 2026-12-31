@@ -447,11 +447,6 @@ body.in-museum #journey{opacity:1}
 @media (prefers-reduced-motion:reduce){#case{transition:none;transform:none}}
 
 /* Hall 04: turn the pages by hand */
-#ex-pages{display:flex;gap:14px;align-items:center;margin-top:12px;font:500 13px var(--sans);color:#111}
-#ex-pages[hidden]{display:none}
-#ex-pages button{padding:.3em .1em;color:#111;transition:color .3s}
-#ex-pages button:hover{color:var(--red-hot)}
-#ex-pages button:disabled{opacity:.3;pointer-events:none}
 #pg-label{opacity:.6;font:italic 400 15px var(--italic)}
 /* Hall 05: the record picker at the turntable */
 #ex-records{margin-top:14px}
@@ -486,7 +481,6 @@ body.ink-loading #cursor-tag{opacity:0!important}
 #exhibit{border-top:0!important;gap:0!important}
 #exhibit #ex-view{width:auto!important;margin-top:2px!important;padding:.35em 0!important;font:700 16px var(--sans)!important;color:var(--red)!important;border-bottom:1.5px solid var(--red)!important;border-radius:0!important;text-shadow:0 0 14px rgba(236,232,226,.95)}
 #ex-close{right:10px!important;top:6px!important}
-#ex-pages,#ex-records{justify-content:center}
 #ex-records .rec-row{justify-content:center}
 /* the work's name and its case study on one line: "fork yeah — case study →" */
 #exhibit{flex-direction:row!important;flex-wrap:wrap;justify-content:center;align-items:baseline!important;column-gap:.7em!important;padding:12px 26px 14px!important}
@@ -494,13 +488,12 @@ body.ink-loading #cursor-tag{opacity:0!important}
 #exhibit #ex-view{margin:0!important;font:600 clamp(14px,1.15vw,17px) var(--sans)!important}
 #exhibit #ex-view::before{content:"\2014";color:#111;margin-right:.6em;font-weight:300}
 #exhibit #ex-view{border-bottom:0!important}
-#exhibit #ex-pages,#exhibit #ex-records{flex-basis:100%}
+#exhibit #ex-records{flex-basis:100%}
 /* step arrows, left and right, everywhere in the museum */
 body.in-museum .turn{opacity:1!important;pointer-events:auto!important}
 body.case-open .turn,body:has(#lightbox:not([hidden])) .turn,body:has(#index:not([hidden])) .turn{opacity:0!important;pointer-events:none!important}
 body.in-museum .turn{display:block!important;width:46px!important;height:46px!important;font-size:28px!important;border-color:rgba(17,17,17,.18)!important}
 /* Hall 04: no page-turn bar for now (the pages still turn by clicking the book); his own instruction line comes later */
-#ex-pages{display:none!important}
 
 /* ===== contact compass (bottom-right) + about: the name split (2026-11-15) ===== */
 #compass{--R:54px;position:fixed;right:calc(clamp(16px,2.4vw,36px) + 44px);bottom:calc(clamp(14px,2.2vh,26px) + 44px);z-index:11;width:52px;height:52px;opacity:0;pointer-events:none;transition:opacity 1.2s ease .6s}
@@ -891,44 +884,36 @@ html:not([data-device=phone]) #guide,html:not([data-device=phone]) body[data-sta
 #about-btn.soon:hover{color:rgba(17,17,17,.5)}
 #intro-about.soon:hover{color:var(--bone,#111);border-color:rgba(17,17,17,.22);background:rgba(17,17,17,.03)}
 
-/* ===== the closing credits after CenterPiece (2026-12-06): the halls go dark, his name signs itself in red ink ===== */
-#credits{position:fixed;inset:0;z-index:30;display:grid;place-content:center;justify-items:center;gap:0;text-align:center;pointer-events:none;
-  background:radial-gradient(ellipse 60% 48% at 50% 52%,rgba(8,4,3,.42),rgba(8,4,3,0) 72%);opacity:0;transition:opacity 1.2s ease}
-#credits.on{opacity:1}#credits.out{opacity:0;transition-duration:.8s}
-#credits .cr-k{margin:0 0 1.1em;font:600 10px/1 var(--sans);letter-spacing:.32em;text-transform:uppercase;color:rgba(239,230,214,.72);text-shadow:0 0 2px #000,0 0 14px rgba(0,0,0,.8)}
-#credits .cr-roll{list-style:none;margin:0;padding:0;height:1.4em;position:relative;width:min(80vw,34em);font:italic 500 clamp(22px,2.2vw,32px)/1.4 var(--bodoni);color:#efe6d6;text-shadow:0 0 2px #000,0 0 16px rgba(0,0,0,.85)}
-#credits .cr-roll li{position:absolute;inset:0;opacity:0;transform:translateY(.5em);transition:opacity .7s ease,transform .9s cubic-bezier(.2,.7,.2,1)}
-#credits .cr-roll li.on{opacity:1;transform:none}#credits .cr-roll li.gone{opacity:0;transform:translateY(-.6em)}
-#credits.signing .cr-roll,#credits.signing .cr-k{opacity:0;transition:opacity .6s}
-#credits .cr-sign{display:block;width:min(92vw,980px);height:auto;margin-top:-1.6em;overflow:visible}
-#credits .cr-sign text{font:italic 500 112px var(--bodoni);fill:var(--red-hot);stroke:var(--red-hot);stroke-width:.6;paint-order:stroke;filter:drop-shadow(0 0 10px rgba(212,40,29,.45))}
-#credits .cr-thanks{margin:.2em 0 0;font:500 clamp(14px,1.05vw,16px)/1.35 var(--sans);color:#efe6d6;text-shadow:0 0 2px #000,0 0 14px rgba(0,0,0,.85);opacity:0;transform:translateY(6px);transition:opacity .8s ease .2s,transform .8s ease .2s}
-#credits .cr-act{display:flex;gap:14px;margin-top:1.6em;opacity:0;transform:translateY(6px);transition:opacity .8s ease .7s,transform .8s ease .7s}
-#credits.signed .cr-thanks,#credits.signed .cr-act{opacity:1;transform:none}
-#credits.signed .cr-act{pointer-events:auto}
-#credits .cr-act button{padding:.85em 1.6em;border-radius:999px;font:500 14px/1 var(--sans);transition:background .3s,border-color .3s,color .3s}
-#credits .cr-hi{background:var(--red-hot);color:#fff;border:1px solid var(--red-hot)}#credits .cr-hi:hover{background:#b81f15}
-#credits .cr-stay{background:rgba(8,4,3,.35);color:#efe6d6;border:1px solid rgba(239,230,214,.4)}#credits .cr-stay:hover{border-color:#efe6d6}
-body.credits #guide,body.credits #work-sign,body.credits .turn{opacity:0!important;pointer-events:none!important;transition:opacity .6s}
-html[data-device=phone] #credits .cr-sign{width:96vw;margin-top:-.8em}
-html[data-device=phone] #credits .cr-act{flex-direction:column;align-items:center}
-@media (prefers-reduced-motion:reduce){#credits .cr-roll li{transform:none}}
+/* ===== the ending (2026-12-29, js/ending.js): the lids close over the museum, the butterflies write navgod, the last page ===== */
+#credits{position:fixed;inset:0;z-index:30;pointer-events:none;overflow:hidden;color:#efe6d6}
+#credits .cr-swarm{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
+/* the last page's one row: a sign with its name underneath, the same for all seven; the way back at the left edge, CenterPiece at the right */
+#credits .en-page{position:absolute;left:clamp(20px,3vw,60px);right:clamp(20px,3vw,60px);bottom:clamp(20px,4vh,42px);z-index:4;display:grid;grid-template-columns:1fr auto 1fr;grid-template-areas:"say say say" "back ways cp";align-items:end;opacity:0;transform:translateY(10px);transition:opacity 1.1s ease,transform 1.1s cubic-bezier(.2,.7,.2,1)}
+#credits.signed .en-page{opacity:1;transform:none;pointer-events:auto}
+#credits .en-word{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#credits.plain .en-word{position:static;grid-column:1/-1;justify-self:center;width:auto;height:auto;clip-path:none;margin:0 0 .3em;font:900 min(17vw,24vh)/1 Fraunces,Georgia,serif;color:#a3190f}
+#credits .en-say{grid-area:say;margin:0;text-align:center;font:500 16px/1.4 var(--sans);color:#efe6d6}#credits .en-say:not(:empty){padding-bottom:16px}#credits .en-say a{color:#fff}
+#credits .en-ways{grid-area:ways;display:grid;grid-auto-flow:column;grid-auto-columns:clamp(92px,7.4vw,136px)}
+#credits .en-page :is(a,button):not(.en-say a){display:grid;justify-items:center;gap:clamp(8px,1.1vh,12px);margin:0;padding:6px 0;border:0;background:none;font:500 clamp(13.5px,.86vw,16px)/1.2 var(--sans);letter-spacing:.005em;color:#cfc4b2;text-decoration:none;white-space:nowrap;cursor:pointer;transition:color .3s}
+#credits .en-page svg{width:clamp(30px,2.15vw,40px);aspect-ratio:1;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round;transition:filter .3s,transform .45s cubic-bezier(.3,1.4,.5,1)}#credits .en-page svg .f{fill:currentColor;stroke:none}
+#credits .en-back{grid-area:back;justify-self:start}#credits .en-cp{grid-area:cp;justify-self:end}#credits .en-go svg{stroke-width:2.5}#credits .en-go .r{stroke-width:2}
+#credits .en-page :is(a,button):is(:hover,:focus-visible){color:#ffd9b8;outline:0}#credits .en-page :is(a,button):is(:hover,:focus-visible) svg{transform:translateY(-3px);filter:drop-shadow(0 0 7px rgba(255,86,30,.75))}#credits .en-page :is(a,button):focus-visible span{text-decoration:underline;text-underline-offset:5px}
+/* the note: a folded sheet with two pages */
+#credits .en-note{--lh:clamp(24px,3.5vh,34px);--w:min(660px,92vw);position:absolute;left:50%;top:48.5%;z-index:6;width:var(--w);transform:translateX(-50%);display:grid;gap:16px;justify-items:center;perspective:1100px;pointer-events:auto}#credits .en-note[hidden]{display:none}
+#credits .nt-paper{position:relative;width:100%;height:calc(var(--lh)*7 + 44px);transform-style:preserve-3d;filter:drop-shadow(0 18px 20px rgba(0,0,0,.5));cursor:text}
+#credits .nt-paper i{position:absolute;top:0;bottom:0;width:50%;overflow:hidden;font-style:normal;--rule:repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px),rgba(70,84,120,.2) calc(var(--lh) - 1px) var(--lh));background:var(--rule) 0 20px/100% calc(var(--lh)*7) no-repeat,linear-gradient(90deg,#f1e7d3,#f4ebd9 80%,#e3d5b9)}
+#credits .nt-l{left:0;transform-origin:100% 50%}#credits .nt-r{right:0;transform-origin:0 50%;background:var(--rule) 0 20px/100% calc(var(--lh)*7) no-repeat,linear-gradient(270deg,#efe4ce,#f4ebd9 80%,#e9dcc3)!important}
+#credits .nt-text{position:absolute;top:0;left:0;width:var(--w);height:100%;box-sizing:border-box;padding:20px 30px 24px;columns:2;column-gap:60px;column-fill:auto;font:400 calc(var(--lh)*.76)/var(--lh) "Patrick Hand","Segoe Print","Bradley Hand",cursive;color:#26335a;white-space:pre-wrap;overflow-wrap:break-word;text-align:left}#credits .nt-r .nt-text{left:auto;right:0}
+#credits .nt-write{outline:0;overflow:hidden;caret-color:#c8261b;user-select:text;-webkit-user-select:text}#credits .nt-write:not(.has)::before{content:attr(data-hint);position:absolute;color:rgba(38,51,90,.42);pointer-events:none}
+#credits .nt-row{position:relative;z-index:2;transform:translateZ(1px);display:flex;gap:10px;align-items:center;transition:opacity .25s}#credits .nt-row button{padding:.72em 1.3em;border:0;border-radius:999px;background:none;font:500 15px/1 var(--sans);color:#e6dbc8;cursor:pointer;text-shadow:0 1px 8px #000;transition:background .25s,color .25s}#credits .nt-row .nt-send{background:#f1e7d3;color:#241a14;text-shadow:none}#credits .nt-row .nt-send:hover{background:#fff}#credits .nt-row .nt-x:hover{color:#fff}#credits .en-note.off .nt-row{opacity:0;pointer-events:none}
+#credits.leaving .en-note{display:none}
+#credits .en-page::before{content:'';position:absolute;inset:-46px -10vw -60px;z-index:-1;background:linear-gradient(transparent,rgba(7,5,5,.6) 70px,rgba(7,5,5,.82));pointer-events:none}
+#credits .en-hit{position:absolute;inset:0;z-index:3;touch-action:none}#credits.torch .en-hit{pointer-events:auto}#credits .en-hit.on{cursor:pointer}#credits.leaving .en-hit{pointer-events:none}
+#credits.leaving .en-page{transition-duration:.45s}#credits.out{opacity:0;transition:opacity .7s ease}
+body.credits #guide,body.credits #work-sign,body.credits .turn,body.credits #hud-credit,body.credits #cp-enter,body.credits #map-corner{opacity:0!important;pointer-events:none!important;transition:opacity .6s}
 body.credits #cursor-tag{opacity:0!important}
-#credits .cr-roll li.gone{transition:opacity .35s ease,transform .5s ease}
-#credits .cr-sign text{filter:drop-shadow(0 0 3px rgba(0,0,0,.7)) drop-shadow(0 0 14px rgba(212,40,29,.4))}
 body.credits .turn.none,body.in-museum.credits .turn{opacity:0!important;pointer-events:none!important}
-/* (2026-12-08) the signature in the opening screen's lettering (swarmword.js: 900 Fraunces, lowercase) */
-#credits .cr-sign text{font:900 94px Fraunces,Georgia,serif!important;font-style:normal!important;letter-spacing:-.01em;stroke-width:.4}
-#credits{background:radial-gradient(ellipse 62% 50% at 50% 50%,rgba(4,2,2,.5),rgba(4,2,2,0) 75%)}
-/* (2026-12-08, his correction) the name as on the opening screen's credit line: Hanken Grotesk, lowercase, red */
-#credits .cr-sign text{font:600 104px var(--sans)!important;letter-spacing:-.02em;stroke-width:.3}
-/* (2026-12-08) the name in white */
-#credits .cr-sign text{fill:#fff!important;stroke:#fff!important;filter:drop-shadow(0 0 3px rgba(0,0,0,.75)) drop-shadow(0 0 18px rgba(0,0,0,.6))!important}
-/* (2026-12-08) the name turns to butterflies and becomes navgod (the opening screen's swarm), over the dark museum */
-#credits .cr-swarm{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
-#credits.swarming{pointer-events:auto}
-#credits.swarming .cr-sign text{opacity:0;transition:opacity .9s ease}
-#credits .cr-sign text{filter:none!important;text-shadow:none}
+@media (max-aspect-ratio:1/1){#credits .en-page{left:14px;right:14px;grid-template-columns:1fr 1fr;grid-template-areas:"say say" "ways ways" "back cp";row-gap:14px}#credits .en-ways{grid-auto-columns:1fr;width:100%}#credits .en-page :is(a,button):not(.en-say a){font-size:clamp(12.5px,3.3vw,20px)}#credits .en-go{grid-auto-flow:column;align-items:center}#credits .en-cp svg{order:2}#credits .en-note{top:27%;--lh:32px;gap:14px}#credits .nt-text{columns:1;padding:20px 26px 24px}#credits .nt-paper :is(.nt-l,.nt-r){background:var(--rule) 0 20px/100% calc(var(--lh)*7) no-repeat,#f3ead8!important}#credits .nt-l{width:calc(50% + 1px)!important}}
 
 /* (2026-12-09) at the last stop, facing the open heart: the same pill as "Enter the museum", so going in is one obvious click */
 #cp-enter{position:fixed;left:50%;bottom:calc(9vh + 34px);z-index:12;transform:translateX(-50%) translateY(10px);opacity:0;pointer-events:none;
@@ -952,6 +937,9 @@ html[data-device=phone] #cp-enter{bottom:calc(9vh + 92px)}
 #loom-focus.blur{-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);
   -webkit-mask-image:radial-gradient(circle at var(--x) var(--y),transparent var(--r),#000 calc(var(--r) * 1.12));mask-image:radial-gradient(circle at var(--x) var(--y),transparent var(--r),#000 calc(var(--r) * 1.12))}
 /* (2026-12-09) the credits are a film: the HUD steps out until they end; the closing line sits above the plan */
+/* (2026-12-29) while the butterfly turns into the worm (and back) nothing else is on screen */
+body.in-story :is(#turn-left,#turn-right,.turn),body.credits :is(#turn-left,#turn-right,.turn){opacity:0!important;pointer-events:none!important}
+body.credits :is(#logo,#about-btn,#compass,#map,#dock,#dock-contact,#mood,#where,#qv-link,#dots,#tour-btn),body.in-story #guide,body.in-story #work-sign,body.in-story .turn,body.in-story #logo,body.in-story #cp-enter,body.in-story #about-btn,body.in-story #compass,body.in-story #map,body.in-story #dock-contact,body.in-story #mood,body.in-story #where,body.in-story #qv-link{opacity:0!important;pointer-events:none!important;transition:opacity .6s}
 body.credits #about-btn,body.credits #compass,body.credits #map,body.credits #dock-contact,body.credits #mood{opacity:0!important;pointer-events:none!important;transition:opacity .8s}
 #credits .cr-k{position:fixed;left:0;right:0;top:max(28px,5vh);margin:0}
 /* (2026-12-09) the map: the exact plan, as the loader draws it */
@@ -996,6 +984,60 @@ html[data-device=phone] #now-playing{top:calc(env(safe-area-inset-top,0px) + 148
 #qv-link{position:fixed;z-index:46;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);transform:translateX(-50%);padding:12px 14px;white-space:nowrap;font:600 14px/1.2 var(--sans);color:#1d1a17;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px;text-shadow:var(--halo);transition:opacity .5s,color .2s}
 #qv-link:hover{color:var(--red)}
 #qv-link:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+/* (2026-12-29, his note: people pressed it before the map had loaded) it comes together with Enter (main.js: qv-on); if the 3D never gets that far, by itself after 24 s */
+body[data-state="intro"]:not(.qv-on):not(.in-museum):not(.descending) #qv-link{opacity:0;visibility:hidden;pointer-events:none;animation:qvLate .6s 24s forwards}@keyframes qvLate{to{opacity:1;visibility:visible;pointer-events:auto}}
 body.in-museum #qv-link,body.descending #qv-link,body:not([data-state="intro"]) #qv-link{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .4s,visibility 0s .4s}
 @media (min-width:621px) and (max-width:1100px){#qv-link{bottom:54px}}
 .noscript a{color:inherit}
+/* no 3D on this device, or it was taken away three times (main.js no3D) */
+#no3d{position:fixed;inset:0;z-index:99;display:grid;place-items:center;padding:24px;background:#ece8e2;color:#1d1a17;cursor:auto}
+#no3d *{cursor:auto}
+#no3d div{width:min(30rem,100%)}
+#no3d h1{margin:0 0 .6em;font:600 clamp(28px,4.6vw,44px)/1.12 "Bodoni Moda",serif}
+#no3d p{margin:0 0 1.8em;font:500 17px/1.55 "Hanken Grotesk",sans-serif}
+#no3d button{margin:0 22px 14px 0;padding:14px 22px;border:0;border-radius:2px;background:#8e1b13;color:#fbf6ee;font:600 16px/1 "Hanken Grotesk",sans-serif;cursor:pointer}
+#no3d a{display:inline-block;padding:12px 0;color:inherit;font:600 16px/1.2 "Hanken Grotesk",sans-serif;text-decoration:underline;text-underline-offset:5px;cursor:pointer}
+#no3d button:focus-visible,#no3d a:focus-visible{outline:2px solid #8e1b13;outline-offset:3px}
+
+/* (2026-12-26) After Hours, behind the decks: the six records and the button you hold */
+#dj-panel{position:fixed;z-index:12;left:50%;bottom:calc(var(--row) - 8px);transform:translateX(-50%);display:flex;align-items:center;gap:18px}
+#dj-panel[hidden]{display:none}
+#dj-panel .dj-row{display:flex;gap:8px}
+#dj-panel .dj-row button{width:52px;height:52px;padding:0;border:0;border-radius:3px;overflow:hidden;background:#15110f;opacity:.62;box-shadow:0 2px 8px rgba(0,0,0,.45);transition:opacity .3s,transform .3s,box-shadow .3s}
+#dj-panel .dj-row canvas{width:100%;height:100%;display:block}
+#dj-panel .dj-row button:hover,#dj-panel .dj-row button:focus-visible{opacity:.9}
+#dj-panel .dj-row button[aria-pressed=true]{opacity:1;transform:translateY(-4px);box-shadow:0 8px 16px rgba(0,0,0,.5),0 0 0 2px var(--red-hot)}
+#dj-hold{height:44px;min-width:168px;padding:0 20px;border:0;border-radius:999px;background:#f4f1ec;color:#141110;font:700 15px/44px var(--sans);white-space:nowrap;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 2px 0 rgba(0,0,0,.55),0 6px 16px rgba(0,0,0,.4);transition:background .15s,color .15s,transform .1s,box-shadow .1s}
+#dj-hold[aria-pressed=true]{background:var(--red);color:#fff;transform:translateY(2px);box-shadow:0 0 0 rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.4)}
+body.case-open #dj-panel,body:has(#index:not([hidden])) #dj-panel,body.credits #dj-panel,body.descending #dj-panel{opacity:0;pointer-events:none}
+html[data-device=phone] #dj-panel{left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 82px);transform:none;flex-direction:column-reverse;gap:14px}
+html[data-device=phone] #dj-panel .dj-row{gap:6px;width:100%;justify-content:center}
+html[data-device=phone] #dj-panel .dj-row button{flex:1 1 0;width:auto;max-width:46px;height:auto;aspect-ratio:1}
+html[data-device=phone] body.at-decks #guide{bottom:calc(env(safe-area-inset-bottom,0px) + 206px)!important}
+
+/* ===== Hall 04, reading (2026-12-29): the book from straight above; only Back, Next, Close and the row of small pages stay ===== */
+body.reading #map,body.reading #about-btn,body.reading #compass,body.reading #work-sign,body.reading #exhibit,body.reading #logo,body.reading #hud-credit,body.reading #dock,body.reading #dock-contact,body.reading #now-playing,body.reading #guide,body.reading .hud-snd{opacity:0!important;pointer-events:none!important;transition:opacity .35s ease!important}
+#reader{position:fixed;inset:auto 0 0 0;z-index:11;opacity:0;pointer-events:none;transition:opacity .3s ease}
+#reader.on{opacity:1;transition:opacity .5s ease .55s}
+#reader .rd-row{display:flex;gap:10px;width:max-content;max-width:min(1180px,calc(100vw - 190px));margin:0 auto;padding:12px 26px 22px;overflow-x:auto;scrollbar-width:none;overscroll-behavior:contain}
+#reader .rd-row::-webkit-scrollbar{display:none}
+#reader[data-id=nasa] .rd-row{-webkit-mask:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
+#reader .rd-row button{position:relative;flex:none;display:flex;padding:0;border:0;background:none;border-radius:0;opacity:.62;box-shadow:0 1px 5px rgba(20,12,6,.4);transition:opacity .2s,transform .2s}
+#reader .rd-row i{display:block;height:50px;width:calc(50px*var(--a));background-repeat:no-repeat}
+#reader .rd-row button:hover{opacity:1;transform:translateY(-3px)}
+#reader .rd-row button[aria-current=true]{opacity:1}
+#reader .rd-row button::after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:3px;border-radius:2px;background:var(--red);transform:scaleX(0);transition:transform .25s ease}
+#reader .rd-row button[aria-current=true]::after{transform:scaleX(1)}
+#reader .rd-row button:focus-visible{outline:2px solid var(--red);outline-offset:4px}
+#reader.on .rd-row,#reader.on .rd-x{pointer-events:auto}
+#reader .rd-x{position:fixed;right:clamp(14px,2.4vw,36px);top:clamp(14px,2.4vw,30px);padding:8px 4px;font:500 15px/1 var(--sans);color:#1d1a17;text-shadow:var(--halo);transition:color .2s}
+#reader .rd-x.hud-inv{color:#f6f1e8;text-shadow:0 1px 8px rgba(0,0,0,.5)}
+#reader .rd-x:hover{color:var(--red-hot)}
+#reader[data-mode=fold] .rd-row button{box-shadow:none}
+html[data-device=phone] #reader{bottom:calc(env(safe-area-inset-bottom,0px) + 72px)}
+html[data-device=phone] #reader::before{content:"";position:fixed;inset:auto 0 0 0;height:210px;z-index:-1;background:linear-gradient(rgba(22,14,8,0),rgba(22,14,8,.62) 55%);pointer-events:none}
+html[data-device=phone] #reader .rd-row{gap:8px;max-width:100vw;padding:10px 18px 18px}
+html[data-device=phone] #reader .rd-row i{height:42px;width:calc(42px*var(--a))}
+@media (orientation:landscape){html[data-device=phone] #reader .rd-row,html[data-device=phone] #reader::before{display:none}html[data-device=phone] #work-sign{top:calc(env(safe-area-inset-top,0px) + 12px)}html[data-device=phone] #work-sign::after{display:none}}
+@media (orientation:portrait){#reader .rd-row{max-width:100vw}html[data-device=tablet] body.reading .turn{top:auto!important;bottom:calc(env(safe-area-inset-bottom,0px) + 84px)!important}}
+@media (prefers-reduced-motion:reduce){#reader .rd-row button,#reader{transition:none}}

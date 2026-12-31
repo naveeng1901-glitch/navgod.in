@@ -6,6 +6,7 @@
    ========================================================= */
 export function createCursor(L) {
   if (!matchMedia('(pointer: fine)').matches) return { perchOn() {}, set() {}, label() {}, hide() {}, arrive() {}, lead() {}, dive() {}, release() {}, into() {}, capture() { return null; }, adopt() {}, pos() { return null; } };
+  const lerp = (a, b, t) => a + (b - a) * t;
   const use3d = !!(L && L.ok && L.butterfly);
   let captured = false, lastPx = 32;   // captured: the story has the butterfly (it flies into the ring and becomes the cocoon)
   const cv = document.createElement('canvas');
@@ -16,12 +17,12 @@ export function createCursor(L) {
 
   let dpr = 1, mx = innerWidth / 2, my = innerHeight / 2, x = mx, y = my, vx = 0, vy = 0;
   let hover = 0, hoverT = 0, press = 0, visible = false, ang = 0, phase = 0, last = performance.now();
-  let hidden = false, arrival = null, leading = null;   // entering the museum: hidden while the swarm turns into the eye, then one butterfly flies out of the iris and becomes the cursor
-  const size = () => { dpr = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
+  let drawn2d = true, hidden = false, arrival = null, leading = null;   // entering the museum: hidden while the swarm turns into the eye, then one butterfly flies out of the iris and becomes the cursor
+  const size = () => { if (cv.style.display === 'none') return; dpr = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
   size(); addEventListener('resize', size);
   // (2026-12-11, his call) leave the mouse for 3 s and it flies to the work you're viewing, crawls the last bit along its top edge and sits, wings slowly breathing; move and it startles back to your hand
-  let lastAct = performance.now(), perch = null, perchFn = null, lastTry = 0, rollS = 0, legsS = 0, flapS = null;
-  const wake = () => { lastAct = performance.now(); if (!perch) return; perch = null; arrival = { fx: x, fy: y, t0: lastAct, dur: 480 }; };
+  let lastAct = performance.now(), perch = null, perchFn = null, lastTry = 0, rollS = 0, sitS = 0, sitQ = null, legsS = 0, flapS = null;
+  let under = 0, hid = 0; const wake = () => { lastAct = performance.now(); if (!perch) return; perch = null; arrival = { fx: x, fy: y, t0: lastAct, dur: 480 }; ang = Math.atan2(mx - x, y - my); };
   addEventListener('pointermove', e => { if (perch && Math.hypot(e.clientX - mx, e.clientY - my) < 3) return; mx = e.clientX; my = e.clientY; visible = true; tag.style.transform = `translate(${mx}px,${my}px)`; wake(); }, { passive: true });
   addEventListener('pointerdown', () => { press = 1; wake(); });
   addEventListener('wheel', wake, { passive: true }); addEventListener('keydown', wake); addEventListener('touchstart', wake, { passive: true });
@@ -47,8 +48,7 @@ export function createCursor(L) {
 
   function frame(now) {
     const dt = Math.min(.05, Math.max(.001, (now - last) / 1000)); last = now;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!(use3d && L.texReady)) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, innerWidth, innerHeight); drawn2d = true; } else if (drawn2d) { drawn2d = false; cv.width = cv.height = 1; cv.style.display = 'none'; }   // (the flat one is only for browsers without 3D: otherwise its page-sized canvas is given back)
     // it trails your hand on a soft spring, never exactly on it
     const k = 1 - Math.exp(-dt * 22);
     let nx = x + (mx - x) * k, ny = y + (my - y) * k, grow = 0, fade = 1, s0 = null, sq = 0;
@@ -66,44 +66,38 @@ export function createCursor(L) {
       if (L.dive) { const d = Math.min(1, (now - L.dive) / L.diveDur); grow = .45 - 2.3 * d * d; nx = tx; ny = ty; if (d >= 1) { hidden = true; } }
       if (L.into) { const d = Math.min(1, (now - L.into.t0) / L.into.dur), e2 = d * d * (3 - 2 * d); grow = .45 + (L.into.g - .45) * e2; nx = tx; ny = ty; fade = 1 - Math.max(0, (d - .55) / .45); if (d >= 1) hidden = true; }
     }
-    let pOpen = null, pAng = null, pShrink = 1, pFlap = null, pRoll = 0, pLegs = 0, pStep = 0, pWalk = 0;
-    if (!perch && perchFn && visible && !hidden && !arrival && !leading && !captured && now - lastAct > 3000 && now - lastTry > 1500) {
-      lastTry = now; if (perchFn(true)) perch = { ph: 'fly', t0: now, fx: x, fy: y, side: 1, off: 0, from: 0, to: 0, tw: now + 2500 + Math.random() * 2500, step: 0 };
+    let pShrink = 1, pFlap = null, pBend = null, pLegs = 0, pStep = 0, pWalk = 0, pQ = null, pK = 0, pWall = false;
+    if (!perch && perchFn && visible && !hidden && !arrival && !leading && !captured && now - lastAct > 3000 && now - lastTry > 900) {
+      lastTry = now; const sp = perchFn(true); if (sp) perch = { ph: 'fly', t0: now, fx: x, fy: y, id: sp.id, off: 0, from: 0, to: 0, yaw: 0, y0: 0, y1: 0, tw: 0, bask: Math.random() < .5 };
     }
     if (perch) {
-      const sp = perchFn(false);
-      if (!sp) wake();   // (the view moved on: back to your hand)
+      const P = perch, sp = perchFn(false, P.off, P.yaw);
+      if (!sp) { if (P.miss == null) P.miss = now; if (now - P.miss > 250) wake(); else { nx = x; ny = y; pShrink = P.k || .85; pQ = P.q; pK = P.ph === 'fly' ? 0 : 1; pLegs = pK; pFlap = 1.3; } }   // (the thing it sat on is gone, or the view moved on: back to your hand)
       else {
-        // side-on on the edge (feet on it), wings folded up over its back, seen a little from above: a real butterfly at rest
-        const P = perch, wall = sp.wall, wide = Math.abs(sp.a[0] - sp.t[0]) > 4, T = [sp.t[0], sp.t[1] - (wall ? 0 : 6)], A = [sp.a[0], sp.a[1] - (wall ? 0 : 6)];
-        if (P.ph !== 'fly' && P.lt && Math.hypot(T[0] - P.lt[0], T[1] - P.lt[1]) > 25) { P.ph = 'fly'; P.t0 = now; P.fx = x; P.fy = y; }   // the spot moved on (another flower): it flies over
-        P.lt = T;
-        const SIDE = s2 => wall ? 0 : -s2 * (Math.PI / 2 - .38);   // roll that turns its back up (s2: 1 = head to the right); on a wall its back faces you
-        if (P.ph === 'fly') {   // a lazy banking arc down to the edge; the last stretch it turns side-on, folds its wings and puts its legs down
-          const dur = Math.min(1400, Math.max(550, Math.hypot(A[0] - P.fx, A[1] - P.fy) / .65)), q = Math.min(1, (now - P.t0) / dur), e = q < .5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2, u = 1 - e;
-          const hd0 = Math.hypot(A[0] - P.fx, A[1] - P.fy), cx = (P.fx + A[0]) / 2 + (A[1] - P.fy) * .25, cy = Math.min(P.fy, A[1]) - Math.min(90, 25 + hd0 * .45);   // (a short hop: a low little arc)
-          nx = u * u * P.fx + 2 * u * e * cx + e * e * A[0]; ny = u * u * P.fy + 2 * u * e * cy + e * e * A[1]; pShrink = 1 - .15 * e;
-          P.side = wide ? 1 : (P.fx < T[0] ? 1 : -1);
-          const land = Math.max(0, (q - .7) / .3), ls = land * land * (3 - 2 * land);
-          pRoll = Math.max(-.6, Math.min(.6, -vx / 1400)) * (1 - ls) + SIDE(P.side) * ls;   // banks into the turns, then rolls side-on
-          if (ls > 0) { pAng = wall ? P.side * .3 : P.side * Math.PI / 2; pFlap = Math.acos(Math.max(.06, Math.min(1, .18 + .8 * (.5 + .5 * Math.sin(phase))))) * (1 - ls) + 1.42 * ls; pLegs = ls; }
-          if (q >= 1) { P.ph = 'crawl'; P.t0 = now; P.from = A[0] - T[0]; P.to = 0; }
+        P.miss = null; const px = 32 * sp.k, T = [sp.t[0] + sp.n[0] * px * .2, sp.t[1] - sp.n[1] * px * .2]; pWall = sp.wall;   // (its feet are on the spot, its body a leg's height above)
+        if (P.id !== sp.id) { P.id = sp.id; P.ph = 'fly'; P.t0 = now; P.fx = x; P.fy = y; P.off = P.yaw = P.y0 = P.y1 = 0; P.bask = Math.random() < .5; P.k0 = P.k; }   // on to another spot
+        P.q = sp.q; P.k = lerp(P.ph === 'fly' ? (P.k0 || 1) : P.k ?? sp.k, sp.k, P.ph === 'fly' ? Math.min(1, (now - P.t0) / 900) : 1); pShrink = P.k; pQ = sp.q;
+        if (P.ph === 'fly') {   // a lazy banking arc down to it; over the last stretch it turns the way it will sit, folds its wings and puts its legs down
+          const D = Math.hypot(T[0] - P.fx, T[1] - P.fy), dur = Math.min(1700, Math.max(650, D / .55)), q = Math.min(1, (now - P.t0) / dur), e = q < .5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2, u = 1 - e;
+          const cx = (P.fx + T[0]) / 2 + (T[1] - P.fy) * .25, cy = Math.min(P.fy, T[1]) - Math.min(120, 30 + D * .4);
+          nx = u * u * P.fx + 2 * u * e * cx + e * e * T[0] + Math.sin(now / 210) * 5 * Math.sin(q * Math.PI); ny = u * u * P.fy + 2 * u * e * cy + e * e * T[1] + Math.cos(now / 170) * 4 * Math.sin(q * Math.PI);
+          const land = Math.max(0, (q - .72) / .28), ls = land * land * (3 - 2 * land); pK = ls; pLegs = ls;
+          if (ls > 0) { pFlap = Math.acos(Math.max(.06, Math.min(1, .18 + .8 * (.5 + .5 * Math.sin(phase))))) * (1 - ls) + 1.4 * ls; pBend = Math.cos(phase) * .22 * (1 - ls); }
+          if (q >= 1) { P.ph = 'sit'; P.t0 = now; P.tw = now + 2200 + Math.random() * 3000; P.off = 0; }
         } else {
-          let walking = false;
-          if (P.ph === 'crawl') {   // little steps along the edge, wings shut, a twitch on each step
-            const d = P.to - P.from, dur = Math.max(500, Math.abs(d) / 26 * 1000), q = Math.min(1, (now - P.t0) / dur), n = Math.max(1, Math.round(Math.abs(d) / 7)), w = 2 * Math.PI * n, st = q - Math.sin(q * w) / w;
-            P.off = P.from + d * st; pStep = q * w; walking = q < 1;
-            if (q >= 1) { P.ph = 'sit'; P.t0 = now; P.tw = now + 3000 + Math.random() * 4000; }
-          } else if (now > P.tw) {   // now and then it wanders: a few steps here or there, sometimes turning round first
-            const room = wide ? 40 : wall ? 18 : sp.flower ? 5 : 10; let to = (Math.random() * 2 - 1) * room; if (Math.abs(to - P.off) < 6) to = P.off + (to >= P.off ? 8 : -8);
-            to = Math.max(-room, Math.min(room, to)); P.side = to > P.off ? 1 : -1; P.ph = 'crawl'; P.t0 = now + 250; P.from = P.off; P.to = to;
+          pK = 1; pLegs = 1; nx = T[0]; ny = T[1]; let walking = false; const ts = now - P.t0;
+          if (P.ph === 'turn') { const q = Math.min(1, ts / P.dur); P.yaw = P.y0 + (P.y1 - P.y0) * q * q * (3 - 2 * q); walking = q < 1; pStep = ts / 45; if (q >= 1) { P.ph = P.go ? 'crawl' : 'sit'; P.t0 = now; P.from = P.off; P.tw = now + 2500 + Math.random() * 4500; P.bask = Math.random() < .55; } }
+          else if (P.ph === 'crawl') { const d = P.to - P.from, dur = Math.max(450, Math.abs(d) / .035 * 1000), q = Math.min(1, ts / dur), n = Math.max(1, Math.round(Math.abs(d) / .012)), w = 2 * Math.PI * n; P.off = P.from + d * (q - Math.sin(q * w) / w); pStep = q * w; walking = q < 1; if (q >= 1) { P.ph = 'sit'; P.t0 = now; P.tw = now + 3000 + Math.random() * 5000; P.bask = Math.random() < .6; } }
+          else if (now > P.tw) {   // now and then it shifts: turns a little, or right round and walks along the edge
+            P.ph = 'turn'; P.t0 = now; P.y0 = P.yaw; const room = sp.room || 0; P.go = room > .02 && Math.random() < .7;
+            if (P.go) { let to = (Math.random() * 2 - 1) * room; if (Math.abs(to - P.off) < .015) to = P.off > 0 ? -room * .6 : room * .6; P.to = to; const back = Math.cos(P.yaw) < 0, want = to < P.off; P.y1 = want === back ? P.yaw : P.yaw + (Math.random() < .5 ? Math.PI : -Math.PI); P.y1 = Math.round(P.y1 / Math.PI) * Math.PI; }
+            else P.y1 = P.yaw + (Math.random() - .5) * 1.1;
+            P.dur = 200 + Math.abs(P.y1 - P.y0) * 420;
           }
-          nx = T[0] + P.off; ny = T[1] - (walking ? Math.abs(Math.sin(pStep / 2)) * .6 : 0); pShrink = .85;
-          pAng = wall && !walking ? P.side * .3 : P.side * Math.PI / 2; pRoll = SIDE(P.side); pLegs = wall ? 0 : 1; pWalk = walking ? 1 : 0;
-          const bask = P.ph === 'sit' ? Math.min(1, Math.max(0, (now - P.t0 - 700) / 900)) : 0;
-          const bw = sp.flower ? 1.2 : .75;   // on a flower it suns itself wide open: the red bands show against the blooms   // settled: the wings open and close, slowly
-          pFlap = wall ? (walking ? 1.3 : 1.3 - bask * 1.05 * (.5 + .5 * Math.sin((now - P.t0 - 700) / 1000 * 1.1 - Math.PI / 2))) : 1.42 - bask * (bw * (.5 + .5 * Math.sin((now - P.t0 - 700) / 1000 * 1.1 - Math.PI / 2))) + (walking ? .04 * Math.sin(pStep) : 0);
-          if (sp.flower) { pFlap = 1.42 - bask * (1.2 - .5 * (.5 + .5 * Math.sin((now - P.t0) / 1000 * 1.6))) + (walking ? .04 * Math.sin(pStep) : 0); pRoll *= 1 - bask; pShrink = .85 + .1 * bask; pAng = P.side * (Math.PI / 2 - 1.1 * bask); }   // (and turns its back up to the light, so the open wings face you)
+          // wings: shut over its back when it rests or walks; when it suns itself they open and close, slowly, never quite the same twice
+          const set = Math.min(1, Math.max(0, (now - P.t0 - 600) / 1100)), slow = .5 + .5 * Math.sin((now - P.t0 - 600) / 1000 * (P.bask ? 1.5 : .8) - Math.PI / 2 + .5 * Math.sin(now / 1700));
+          pFlap = walking ? 1.36 + .05 * Math.sin(pStep) : P.ph === 'sit' ? 1.42 - set * (P.bask ? .35 + .85 * slow : .5 * Math.pow(slow, 3)) : 1.4; if (pWall) pFlap = Math.min(pFlap, walking ? 1.3 : 1.42 - set * (.4 + .9 * slow));
+          pBend = .05; pWalk = walking ? 1 : 0;
         }
       }
     }
@@ -111,23 +105,24 @@ export function createCursor(L) {
     const speed = Math.hypot(vx, vy);
     if (speed > 30) { const want = Math.atan2(vy, vx) + Math.PI / 2; let d = want - ang; d = Math.atan2(Math.sin(d), Math.cos(d)); ang += d * (1 - Math.exp(-dt * 8)); }
     else ang *= Math.exp(-dt * 2.5);                                     // at rest it settles upright
-    if (pAng != null) { let d = pAng - ang; d = Math.atan2(Math.sin(d), Math.cos(d)); ang += d * (1 - Math.exp(-dt * (perch && perch.ph === 'fly' ? 9 : 5))); }
-    { const k3 = 1 - Math.exp(-dt * (perch ? 9 : 7)); rollS += (pRoll - rollS) * k3; legsS += (pLegs - legsS) * (1 - Math.exp(-dt * (perch ? 7 : 12))); }
+    legsS += (pLegs - legsS) * (1 - Math.exp(-dt * 12)); sitS = perch ? pK : sitS * Math.exp(-dt * 11); if (pQ) sitQ = pQ;
+    { const want = Math.max(-.65, Math.min(.65, -vx / 1500)) * (1 - sitS); rollS += (want - rollS) * (1 - Math.exp(-dt * 7)); }   // it banks into its turns
     hover += (hoverT - hover) * (1 - Math.exp(-dt * 12)); press *= Math.exp(-dt * 7);
     phase += dt * (7 + Math.min(18, speed / 60) + press * 30 + (arrival ? 14 : 0));           // faster wing beats when you move or click
     const flap = .5 + .5 * Math.sin(phase);
-    const open = pOpen != null ? pOpen : hover > .5 && !perch ? .95 : .18 + .8 * flap;                    // over a link it spreads its wings and holds still
+    const open = hover > .5 && !perch ? .95 : .18 + .8 * flap;                    // over a link it spreads its wings and holds still
     const show = (visible || arrival || leading || perch) && !hidden;
+    const uw = document.body.classList.contains('cursor-over') ? 1 : 0; under += (uw - under) * (1 - Math.exp(-dt * 9)); if (under < .002) under = 0; const wr = document.body.classList.contains('writing') ? 1 : 0; hid += (wr - hid) * (1 - Math.exp(-dt * 10)); if (hid < .004) hid = 0; else if (hid > .99) hid = 1; fade *= 1 - hid;   // (someone is typing a note: out of the way)
+      // (the last page) over a contact it hovers just above the sign, so it can be read
     if (use3d && L.texReady) {
       if (!captured) {
         const B = L.butterfly;
         if (show) {
           if (B.group.parent !== L.scene) L.scene.add(B.group);
-          let px = Math.max(.01, (2.0 + hover * .5 + press * .35 + grow * 1.6) * (1 - .06 * Math.sin(phase))) * 16 * pShrink; if (s0) px = s0 + (px - s0) * sq; lastPx = px;
+          let px = Math.max(.01, (2.0 + hover * .5 + press * .35 + grow * 1.6) * (1 - .06 * Math.sin(phase))) * 16 * pShrink * (1 - .42 * under) * (1 - hid * .999); if (s0) px = s0 + (px - s0) * sq; lastPx = px;
           const fl0 = Math.acos(Math.max(.06, Math.min(1, open))); flapS = pFlap != null ? (flapS == null ? pFlap : flapS + (pFlap - flapS) * (1 - Math.exp(-dt * 10))) : null;
-          const sit = legsS > .5;   // perched: a small contact shadow right under its feet, not the flying one
-          B.pose({ x, y: -y, heading: -(leading && leading.into ? 0 : ang), roll: rollS, flap: flapS != null ? flapS : fl0, bend: pFlap != null ? .05 : Math.cos(phase) * .22, scale: px, fade, legs: legsS, step: pStep, walk: pWalk,
-            shadow: sit ? .16 : .22, shadowOff: sit ? [1.5, -3] : [4, -(4 + 2 * flap)] });
+                    B.pose({ x, y: -y + 34 * under, heading: -(leading && leading.into ? 0 : ang), roll: rollS, flap: flapS != null ? flapS : fl0, bend: pBend != null ? pBend : Math.cos(phase) * .24, scale: px, fade, legs: legsS, step: pStep, walk: pWalk, quat: sitS > .001 ? sitQ : null, qk: sitS,
+            shadow: .22 - (pWall ? .06 : .14) * sitS, shadowOff: [4 - 2 * sitS, -(4 + 2 * flap) * (1 - sitS) - 3 * sitS] });
         } else B.group.visible = false;
       }
     } else if (show) {

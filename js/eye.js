@@ -252,6 +252,8 @@ export function createEye(canvas, opts = {}) {
       if (k >= 1 && !S.done) { S.done = true; finish(); }
     }
 
+    // (2026-12-29) going in through the map: its paper lies over this layer a second after Enter. Until then the last picture stays, after that it is gone (redrawn unseen it cost 20 ms a frame on built-in graphics)
+    if (S.diving && S.under) { if (now - S.diveT0 > 1100 && canvas.style.display !== 'none') canvas.style.display = 'none'; return; }
     gl.uniform2f(U.uRes, S.W, S.H); gl.uniform1f(U.uT, t);
     gl.uniform2f(U.uEye, S.eye[0], S.eye[1]); gl.uniform1f(U.uR, S.R);
     gl.uniform2f(U.uLook, S.look[0], S.look[1]); gl.uniform1f(U.uDil, S.dil);
@@ -269,7 +271,7 @@ export function createEye(canvas, opts = {}) {
 
   function enter() {
     if (S.diving) return;
-    S.diving = true; S.diveT0 = performance.now(); S.progress = 1; S.opened = true; S.openFrom = undefined;
+    S.under = !!opts.covered?.(); S.diving = true; S.diveT0 = performance.now(); S.progress = 1; S.opened = true; S.openFrom = undefined;
     canvas.style.pointerEvents = 'none'; if (S.hoverOn) { S.hoverOn = false; opts.onHover && opts.onHover(false); }
     S.Rm = Math.min(S.H * .2, S.W * .3);                 // the red room's ring size on screen when the camera starts above it
     opts.onEnter && opts.onEnter(S.Rm / S.dpr);

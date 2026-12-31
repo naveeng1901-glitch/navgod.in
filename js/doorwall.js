@@ -1,0 +1,36 @@
+/* (2026-12-28, found while hunting flicker) each hall's own wall round its doorway. The Rotunda is a round building: its stone back and red cloth stuck out into the halls and showed as red corners
+   and pale blocks when you turned to leave. A wall in the hall's own finish now stands just in front of it, with a frame round the arch (Halls 01 and 02 bring theirs with them). */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { libraryKit } from './library-hall.js';
+const HWA = 2.495, SPR = 4.10, CR = 6.595, near = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const arch = (o, seg = 40) => { const P = [[-HWA - o, 0]]; for (let k = 0; k <= 10; k++) P.push([-HWA - o, SPR * k / 10]); for (let k = 1; k <= seg; k++) { const t = Math.PI - k / seg * Math.PI; P.push([Math.cos(t) * (HWA + o), SPR + Math.sin(t) * (CR - SPR + o)]); } for (let k = 9; k >= 0; k--) P.push([HWA + o, SPR * k / 10]); return P; };
+// the wall: from the arch out to its edges in rings, so light can fade across it
+function sheet(w2, H, S, tone) {
+  const A = arch(0), O = A.map(([x, y]) => { if (y <= SPR + 1e-6) return [Math.sign(x) * w2, y]; const a = Math.atan2(y - SPR, x), k = Math.min(w2 / Math.max(1e-9, Math.abs(Math.cos(a))), (H - SPR) / Math.max(1e-9, Math.sin(a))); return [Math.max(-w2, Math.min(w2, Math.cos(a) * k)), Math.min(H, SPR + Math.sin(a) * k)]; });
+  const P = [], U = [], C = [], R = 6, put = (x, y) => { P.push(x, y, 0); U.push(x / S, y / S); C.push(...tone(x, y)); }, at = (i, r) => { const t = r / R; return [A[i][0] + (O[i][0] - A[i][0]) * t, A[i][1] + (O[i][1] - A[i][1]) * t]; };
+  for (let i = 0; i < A.length - 1; i++) for (let r = 0; r < R; r++) { const a = at(i, r), b = at(i + 1, r), c = at(i + 1, r + 1), d = at(i, r + 1); for (const q of [a, b, c, a, c, d]) put(...q); }
+  for (let i = 0; i < A.length - 1; i++) { const a = O[i], b = O[i + 1], cs = Math.abs(a[1] - H) > 1e-6 !== Math.abs(b[1] - H) > 1e-6 && a[1] >= SPR - 1e-6 && b[1] >= SPR - 1e-6 ? [Math.sign(a[0] || b[0]) * w2, H] : null; if (cs) for (const q of [a, b, cs]) put(...q); }   // the two corners
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  // every triangle faces the hall
+  for (let t = 0; t < P.length; t += 9) if ((P[t + 3] - P[t]) * (P[t + 7] - P[t + 1]) - (P[t + 6] - P[t]) * (P[t + 4] - P[t + 1]) < 0) for (const [arr, n] of [[g.attributes.position.array, 3], [g.attributes.color.array, 3], [g.attributes.uv.array, 2]]) { const b = t / 3 * n / 1; for (let k = 0; k < n; k++) { const i1 = (t / 9 * 3 + 1) * n + k, i2 = (t / 9 * 3 + 2) * n + k, v = arr[i1]; arr[i1] = arr[i2]; arr[i2] = v; } }
+  g.computeVertexNormals(); return g;
+}
+const shadeBox = (g, col, S) => { const q = g.index ? g.toNonIndexed() : g; q.computeVertexNormals(); const n = q.attributes.normal, p = q.attributes.position, C = [], U = []; for (let i = 0; i < p.count; i++) { const s = .80 + .20 * n.getZ(i) + .14 * n.getY(i) - .05 * Math.abs(n.getX(i)); C.push(col[0] * s, col[1] * s, col[2] * s); U.push((p.getX(i) + p.getZ(i)) / S, (p.getY(i) + p.getZ(i)) / S); } q.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); return q; };
+const box = (w, h, d, x, y, z, col, S = 1) => shadeBox(new THREE.BoxGeometry(w, h, d).translate(x, y, z), col, S);
+function frame(w, d, col, S) { const s = new THREE.Shape(), o = arch(w), i = arch(0), h = new THREE.Path(); o.forEach(([x, y], k) => k ? s.lineTo(x, y) : s.moveTo(x, y)); s.closePath(); i.forEach(([x, y], k) => k ? h.lineTo(x, y) : h.moveTo(x, y)); h.closePath(); s.holes.push(h); const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: .01, bevelSize: .01, bevelSegments: 1, curveSegments: 1 }); return shadeBox(g, col, S); }
+
+export function doorWalls(world, HALL_H) {
+  const find = (hall, n) => { let r = null; hall.group.traverse(o => { if (o.isMesh && o.name === n) r = o; }); return r; }, basic = map => new THREE.MeshBasicMaterial({ map: map || world._white || null, vertexColors: true });
+  const put = (hall, geos, mat, name) => { const o = new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos.map(g => { const q = g.index ? g.toNonIndexed() : g; for (const k in q.attributes) if (!['position', 'normal', 'uv', 'color'].includes(k)) q.deleteAttribute(k); return q; })) : geos[0], mat); o.name = name; o.position.z = -hall.L / 2 + .615; o.raycast = () => {}; hall.group.add(o); };
+  const sides = (w2, f) => [-1, 1].map(s => f(s * (HWA + .26 + (w2 - HWA - .26) / 2), w2 - HWA - .26));
+  { const h = world.halls.campaigns; if (h) { const s = (x, y) => { const k = (.27 + .11 * near(y, 0, 1.4)) * (.80 + .20 * near(4.5 - Math.abs(x), 0, .9)); return [k, k * .94, k * .83]; };   // the runway: plain warm stone, a gate into the hills
+      put(h, [sheet(4.52, HALL_H, 3.2, s), frame(.24, .06, [.45, .42, .365], 2), ...sides(4.5, (x, w) => box(w, .24, .05, x, .12, .025, [.30, .28, .245], 2))], basic(null), 'door_wall'); } }
+  { const h = world.halls.editorial, pl = h && find(h, 'plaster'); if (pl) { const H = 1.20, K = libraryKit(world), s = (x, y) => { let k = (.60 + .12 * near(y, H, 2.2) - .16 * near(y, 4.6, HALL_H)) * (.72 + .28 * near(4.5 - Math.abs(x), 0, 1.0)) * .78; return [k, k * .825, k * .655]; };   // the reading room: its plaster above, its walnut below and round the arch
+      put(h, [sheet(4.5, HALL_H - .01, 3.1, s)], basic(pl.material.map), 'door_wall'); const c = [.62, .58, .54], c2 = [.50, .47, .44];
+      put(h, [frame(.20, .055, c, 1.4), ...sides(4.5, (x, w) => box(w, H, .022, x, H / 2, .011, c2, 1.4)), ...sides(4.5, (x, w) => box(w - .30, H - .46, .020, x, H / 2 + .04, .026, c, 1.4)), ...sides(4.5, (x, w) => box(w, .15, .034, x, .075, .017, c, 1.4)), ...sides(4.5, (x, w) => box(w, .03, .06, x, H, .03, c, 1.4))], new THREE.MeshBasicMaterial({ map: K.woodM.map, vertexColors: true }), 'door_panel'); } }
+  { const h = world.halls.redesign, sl = h && find(h, 'slabs'), da = h && find(h, 'dado'); if (sl) { const s = (x, y) => { const k = (.66 + .12 * near(y, .9, 2.6) - .08 * near(y, 4.2, HALL_H)) * (.78 + .22 * near(4.5 - Math.abs(x), 0, 1.0)); return [k * 1.02, k * .985, k * .93]; };   // the bank: cream marble, a verde dado, a marble frame
+      put(h, [sheet(4.49, HALL_H - .01, 2.1, s), frame(.26, .06, [.92, .885, .83], 1.6)], basic(sl.material.map), 'door_wall');
+      if (da) put(h, [...sides(4.49, (x, w) => box(w, 1.06, .030, x, .53, .015, [1.0, 1.0, 1.0], 1.43)), ...sides(4.49, (x, w) => box(w, .15, .045, x, .075, .022, [.9, .9, .9], 1.43)), ...sides(4.49, (x, w) => box(w - .34, .60, .020, x, .60, .034, [1.25, 1.25, 1.25], 1.43))], basic(da.material.map), 'door_dado'); } }
+  { const h = world.backroom; if (h) put(h, [-1, 1].map(s => box(1.5, 6.5, .02, s * (HWA + .75), 3.25, 0, [.035, .018, .012])), basic(null), 'door_wall'); }   // After Hours: dark behind the curtains, no strip of white stone beside them
+}

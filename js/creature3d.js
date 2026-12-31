@@ -15,8 +15,6 @@ export const hslRgb = (h, s = 1, l = .6) => { h = ((h % 360) + 360) % 360 / 360;
   const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; }; return [f(h + 1 / 3), f(h), f(h - 1 / 3)]; };
 // fat with what it ate at the head, thinning to a point at the tail; it breathes along its length
 export const wormProfile = (t, now) => Math.pow(1 - t, .6) * (.86 + .14 * Math.sin(t * 10 - now / 240)) + .06;
-// the cocoon's outline, top (where it hangs) to bottom: pointed at both ends, fullest a third of the way down
-export const cocoonR = s => .19 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(C01(s), .8))), .75) * (1 - .25 * s);
 
 /* ---------- shading: one light set for everything, in view space ---------- */
 const VARY = `varying vec3 vN; varying vec3 vV; varying vec2 vUv;`;
@@ -61,10 +59,11 @@ export class Worm3D {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('aCen', new THREE.BufferAttribute(this.Cn, 3)); this.geo = geo;
     this.palTex = new THREE.DataTexture(new Uint8Array(64), 16, 1); this.palTex.needsUpdate = true; this.palKey = '';
     const U = this.U = { uPal: { value: this.palTex }, uPalN: { value: 0 }, uHue: { value: new THREE.Vector3(...TEAL) }, uTime: { value: 0 }, uFade: { value: 1 }, uGlow: { value: 1 },
-      uStripe: { value: 1 }, uInfl: { value: .5 }, uOff: { value: new THREE.Vector2() }, uShadow: { value: 0 } };
-    const bodyFS = FSH(linear) + `uniform sampler2D uPal; uniform float uPalN, uTime, uFade, uGlow, uStripe; uniform vec3 uHue;
+      uStripe: { value: 1 }, uInfl: { value: .5 }, uOff: { value: new THREE.Vector2() }, uShadow: { value: 0 }, uRev: { value: 2 }, uPalA: { value: 1 } };
+    const bodyFS = FSH(linear) + `uniform sampler2D uPal; uniform float uPalN, uTime, uFade, uGlow, uStripe, uRev, uPalA; uniform vec3 uHue;
 float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
 void main(){ vec3 N = normalize(vN), V = normalize(vV); float t = vUv.x, th = vUv.y * 6.28318;
+  if (uStripe > .5 && t > uRev + .02 * sin(th * 5.) + .012 * sin(th * 11. + 2.)) discard;
   vec3 base = vec3(.047, .039, .039);
   if (uStripe > .5) {
     float up = cos(th);
@@ -73,7 +72,7 @@ void main(){ vec3 N = normalize(vN), V = normalize(vV); float t = vUv.x, th = vU
       float x = sin(th) * .5 + .5 + sin(t * 23. + uTime * 3.3) * .03;
       float k = clamp(floor(x * K), 0., K - 1.), f = fract(x * K);
       float br = 1. - smoothstep(.55, 1., t) * step(h1(floor(t * 11.) * 7. + k * 3.), .45);
-      float a = .85 * smoothstep(0., .35, up) * br * smoothstep(0., .22, f) * smoothstep(1., .78, f) * (1. - t * .45);
+      float a = .85 * smoothstep(0., .35, up) * br * smoothstep(0., .22, f) * smoothstep(1., .78, f) * (1. - t * .45) * uPalA;
       base = mix(base, texture2D(uPal, vec2((k + .5) / 16., .5)).rgb, a);
     }
     float fs = fract(t * 17.);
@@ -140,7 +139,12 @@ void main(){ vec3 p = aCen + (position - aCen) * 1.12; p.z = 0.; p.xy += uOff; v
     const Q = this._Q, m = pts.length;
     if (m === n) for (let i = 0; i < n; i++) { Q[i][0] = pts[i][0]; Q[i][1] = pts[i][1]; }
     else for (let i = 0; i < n; i++) { const u = i / (n - 1) * (m - 1), k = Math.min(m - 2, Math.floor(u)), q = u - k; Q[i][0] = lerp(pts[k][0], pts[k + 1][0], q); Q[i][1] = lerp(pts[k][1], pts[k + 1][1], q); }
-    const rad = o.rad ?? 10, lift = o.lift ?? 1, P = this.P, Nm = this.Nm, Cn = this.Cn, r = this._r;
+    const rad = o.rad ?? 10;
+    // a body as thick as this can't turn on the spot: every bend is opened until it is wider than the body itself (2026-12-28: the neck used to fold in on itself)
+    { let len = 0; for (let i = 1; i < n; i++) len += Math.hypot(Q[i][0] - Q[i - 1][0], Q[i][1] - Q[i - 1][1]); const sg = rad / Math.max(1e-6, len / (n - 1)), its = Math.max(3, Math.min(30, Math.round(3.2 * sg * sg)));
+      for (let k = 0; k < its; k++) { let px = Q[0][0], py = Q[0][1]; for (let i = 1; i < n - 1; i++) { const x = Q[i][0], y = Q[i][1], w = .5 * (1 - .6 * i / n); Q[i][0] = x + ((px + Q[i + 1][0]) / 2 - x) * w; Q[i][1] = y + ((py + Q[i + 1][1]) / 2 - y) * w; px = x; py = y; } } }
+    const rev = o.rev ?? 2, whole = rev >= 1; U.uRev.value = rev; U.uPalA.value = o.palA ?? 1; this.halo.visible = this.shadow.visible = this.legs.visible = this.bristles.visible = whole; if (this.hairs) this.hairs.visible = whole;
+    const lift = o.lift ?? 1, P = this.P, Nm = this.Nm, Cn = this.Cn, r = this._r;
     for (let i = 0; i < n; i++) r[i] = rad * wormProfile(i / (n - 1), now);
     for (let i = 0; i < n; i++) {
       const a = Q[Math.max(0, i - 1)], b = Q[Math.min(n - 1, i + 1)]; let tx = b[0] - a[0], ty = b[1] - a[1]; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
@@ -209,32 +213,38 @@ export class Butterfly3D {
   constructor(tex, { linear = false } = {}) {
     const g = this.group = new THREE.Group(), roll = this.rollG = new THREE.Group(); g.add(roll);
     const U = this.U = { uTex: { value: tex }, uFade: { value: 1 }, uBend: { value: 0 }, uOff: { value: new THREE.Vector2(6, -10) }, uFloor: { value: -900 }, uShadow: { value: .22 } };
-    const wg = new THREE.PlaneGeometry(1, 1, 10, 6); wg.translate(.47, 0, 0);   // the wing's root (left, middle of the picture) on the body
+    const wg = new THREE.PlaneGeometry(.86, 1.3, 14, 14); wg.translate(.43, -.07, 0);   // (2026-12-29) a real specimen's wing, both sides; its root sits at 0,0 (tools/creature/make_wings.py)
+    const FLEX = 'float x = max(p.x, 0.); p.z += uBend * (x * x * .5 - x * min(p.y, 0.) * .55);';   // the tip bends, and the hindwing trails behind the beat
     const wingVS = `uniform float uBend; ${VARY}
-void main(){ vUv = uv; vec3 p = position; float x = max(p.x, 0.); p.z += uBend * x * x * .45; vec4 mv = modelViewMatrix * vec4(p, 1.);
+void main(){ vUv = uv; vec3 p = position; ${FLEX} vec4 mv = modelViewMatrix * vec4(p, 1.);
   vN = normalize(normalMatrix * normalize(vec3(-uBend * x * .9, 0., 1.))); vV = projectionMatrix[2][3] == 0. ? vec3(0., 0., 1.) : normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
     const wingFS = FSH(linear) + `uniform sampler2D uTex; uniform float uFade;
-void main(){ bool fr = gl_FrontFacing; vec4 c = texture2D(uTex, vec2(vUv.x * .5 + (fr ? 0. : .5), vUv.y)); if (c.a < .5) discard;
+void main(){ bool fr = gl_FrontFacing; vec4 c = texture2D(uTex, vec2((vUv.x + (fr ? 0. : 1.)) * ${(820 / 2048).toFixed(6)}, vUv.y)); float a = smoothstep(.3, .62, c.a); if (a < .02) discard;
   vec3 N = normalize(vN) * (fr ? 1. : -1.), V = normalize(vV), L = normalize(vec3(-.45, .6, .68));
-  vec3 base = fr ? c.rgb : c.rgb * vec3(1.32, .84, .78) + vec3(.07, .0, .0);   // (2026-12-11, his call) the underside warmed to a soft red
-  vec3 col = base * (.62 + .5 * max(dot(N, L), 0.)) + vec3(pow(max(dot(N, normalize(L + V)), 0.), 24.) * .1);
-  gl_FragColor = vec4(OUT(col), uFade); }`;
+  float d = dot(N, L), dif = fr ? .66 + .46 * max(d, 0.) : .74 + .42 * max(d, 0.);
+  vec3 col = c.rgb * dif + c.rgb * vec3(.34, .16, .08) * max(-d, 0.);                                   // thin wings: a little light comes through from the other side
+  col += vec3(1., .96, .9) * pow(max(dot(N, normalize(L + V)), 0.), 18.) * (.05 + .1 * dot(c.rgb, vec3(.3, .5, .2)));   // the scales catch the light, the pale ones more
+  gl_FragColor = vec4(OUT(col), uFade * a); }`;
     const shVS = `uniform float uBend, uFloor; uniform vec2 uOff; varying vec2 vUv;
-void main(){ vUv = uv; vec3 p = position; float x = max(p.x, 0.); p.z += uBend * x * x * .45; vec4 w = modelMatrix * vec4(p, 1.); w.xy += uOff; w.z = uFloor; gl_Position = projectionMatrix * viewMatrix * w; }`;
-    const shFS = `uniform sampler2D uTex; uniform float uFade, uShadow; varying vec2 vUv; void main(){ if (texture2D(uTex, vec2(vUv.x * .5, vUv.y)).a < .5) discard; gl_FragColor = vec4(0., 0., 0., uShadow * uFade); }`;
+void main(){ vUv = uv; vec3 p = position; ${FLEX} vec4 w = modelMatrix * vec4(p, 1.); w.xy += uOff; w.z = uFloor; gl_Position = projectionMatrix * viewMatrix * w; }`;
+    const shFS = `uniform sampler2D uTex; uniform float uFade, uShadow; varying vec2 vUv; void main(){ if (texture2D(uTex, vec2(vUv.x * ${(820 / 2048).toFixed(6)}, vUv.y)).a < .5) discard; gl_FragColor = vec4(0., 0., 0., uShadow * uFade); }`;
     const wm = mat(wingFS, U, { vs: wingVS, side: THREE.DoubleSide }), sh = mat(shFS, U, { vs: shVS, side: THREE.DoubleSide, depthWrite: false });
     this.piv = [1, -1].map(s => { const p = new THREE.Group(), w = new THREE.Mesh(wg, wm), d = new THREE.Mesh(wg, sh); w.scale.x = s; d.scale.x = s; w.renderOrder = 1; d.renderOrder = -2; p.add(w, d); roll.add(p); return { p, w, d, s }; });
-    // body: thorax, abdomen, head with big dark eyes, white-tipped antennae
-    const fur = gloss('#1f1612', linear, U.uFade, 14, .16), eye = gloss('#3b1c14', linear, U.uFade, 60, .7), tip = gloss('#d8d0c2', linear, U.uFade, 30, .3);
-    const sph = new THREE.SphereGeometry(1, 16, 12);
-    const abd = new THREE.Mesh(new THREE.LatheGeometry([[0, -.52], [.018, -.5], [.034, -.44], [.045, -.33], [.048, -.2], [.044, -.08], [.03, -.02], [0, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 14), fur);
-    const thx = new THREE.Mesh(sph, fur); thx.scale.set(.066, .13, .062); thx.position.y = .04;
-    const hd = new THREE.Mesh(sph, fur); hd.scale.setScalar(.05); hd.position.y = .17;
+    // body: the same specimen's fur, laid over a round thorax, abdomen and head; big dark eyes, long clubbed antennae
+    const fur = gloss('#2a1c14', linear, U.uFade, 14, .12), eye = gloss('#4a2a1c', linear, U.uFade, 60, .7), tip = gloss('#d9b48a', linear, U.uFade, 30, .3);
+    const bodyM = mat(FSH(linear) + `uniform sampler2D uTex; uniform float uFade; varying vec3 vB3;
+void main(){ vec3 N = normalize(vN); bool up = vB3.z > -.004; vec3 c = texture2D(uTex, vec2((1640. + (up ? 0. : 204.) + clamp((vB3.x + .1) / .2, .03, .97) * 204.) / 2048., (vB3.y + .72) / 1.3)).rgb;
+  vec3 L = normalize(vec3(-.45, .6, .68)); gl_FragColor = vec4(OUT(c * (.55 + .75 * max(dot(N, L), 0.)) + vec3(.1, .08, .06) * pow(1. - max(dot(N, normalize(vV)), 0.), 3.)), uFade); }`, U,
+      { vs: `varying vec3 vB3; ${VARY} void main(){ vUv = uv; vB3 = position; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = projectionMatrix[2][3] == 0. ? vec3(0., 0., 1.) : normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }` });
+    const sph = new THREE.SphereGeometry(1, 16, 12), place = (g2, sx, sy, sz, y, z = 0) => { g2.scale(sx, sy, sz); g2.translate(0, y, z); return g2; };
+    const abd = new THREE.Mesh(place(new THREE.LatheGeometry([[0, -.52], [.014, -.505], [.03, -.45], [.041, -.34], [.045, -.2], [.043, -.08], [.03, -.02], [0, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 14), 1, .89, .95, 0), bodyM);
+    const thx = new THREE.Mesh(place(new THREE.SphereGeometry(1, 18, 14), .058, .125, .058, .03), bodyM);
+    const hd = new THREE.Mesh(place(new THREE.SphereGeometry(1, 16, 12), .041, .043, .04, .135), bodyM);
     roll.add(abd, thx, hd);
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(sph, eye); e.scale.setScalar(.028); e.position.set(s * .032, .18, .018); roll.add(e);
-      const an = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(s * .02, .2, .01), new THREE.Vector3(s * .06, .36, .03), new THREE.Vector3(s * .12, .54, .05)]), 12, .0055, 5), fur);
-      const cl = new THREE.Mesh(sph, tip); cl.scale.set(.016, .024, .016); cl.position.set(s * .12, .55, .05); roll.add(an, cl);
+      const e = new THREE.Mesh(sph, eye); e.scale.set(.02, .024, .022); e.position.set(s * .031, .142, .014); roll.add(e);
+      const an = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(s * .012, .165, .012), new THREE.Vector3(s * .09, .29, .035), new THREE.Vector3(s * .19, .43, .05)]), 12, .0048, 5), fur);
+      const cl = new THREE.Mesh(sph, tip); cl.scale.set(.011, .024, .011); cl.position.set(s * .198, .442, .051); cl.rotation.z = -s * .62; roll.add(an, cl);
     }
     // (2026-12-11) six legs under the thorax, folded away in flight: they show when it lands, and step in a tripod gait as it crawls
     this.legsG = new THREE.Group(); this.legs = []; roll.add(this.legsG);
@@ -247,8 +257,8 @@ void main(){ vUv = uv; vec3 p = position; float x = max(p.x, 0.); p.z += uBend *
   }
   pose(o) {
     const g = this.group, fade = o.fade ?? 1; g.visible = fade > .003;
-    g.position.set(o.x, o.y, o.z ?? 0); g.rotation.set(0, 0, o.heading ?? 0); g.scale.setScalar(Math.max(1e-4, o.scale));
-    this.rollG.rotation.set(o.pitch ?? 0, o.roll ?? 0, 0);
+    g.position.set(o.x, o.y, o.z ?? 0); g.rotation.set(0, 0, o.heading ?? 0); g.scale.setScalar(Math.max(1e-4, o.scale)); const lay = o.quat ? 1 - (o.qk ?? 1) : 1; if (o.quat) g.quaternion.slerp(o.quat, o.qk ?? 1);   // (sitting: it lies the way the thing under it does)
+    this.rollG.rotation.set((o.pitch ?? 0) * lay, (o.roll ?? 0) * lay, 0); this.rollG.scale.z = o.thin ?? 1;   // (thin: folded flat inside the cocoon)
     { const lg = o.legs ?? 0; this.legsG.visible = lg > .02; if (lg > .02) { this.legsG.scale.setScalar(.4 + .6 * lg);
       for (const l of this.legs) { const w = Math.sin((o.step ?? 0) + l.ph); l.hip.rotation.set(.35 * w * (o.walk ?? 0) + (1 - lg) * .9, 0, 0); } } }
     const th = o.flap ?? 0, tk = o.tuck ?? 0, ws = o.wingScale ?? 1;
@@ -259,64 +269,82 @@ void main(){ vUv = uv; vec3 p = position; float x = max(p.x, 0.); p.z += uBend *
 }
 
 /* =========================================================
-   THE COCOON: spun silk wound round it from the top down, lit from inside; it cracks along a ragged line
+   THE COCOON (2026-12-29, his call: "butterfly to cocoon to worm", no more breaking into pieces).
+   It hangs from the top of the ring on one thread. Threads of silk, many in the colours of his works, stream in and wind round it
+   (one ribbon mesh, moved in the shader); under them a shell of the same silk closes; light and something alive show through; its lower end opens.
+   Units: the ring's radius is 1. Everything about its state is a uniform, so it runs forwards and backwards.
    ========================================================= */
+const CO_H = .3, CO_R = .138, CO_Y = .06;   // half its height, its radius, where its middle hangs
+const ART = [[196, 34, 30], [222, 70, 36], [168, 24, 34], [52, 96, 176], [206, 146, 52], [214, 120, 88]];   // the works' own colours
+const coR = v => { v = Math.min(1, Math.max(0, v)); return CO_R * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(v, 1.24))), .74); };   // v: 0 top .. 1 bottom: drawn out toward its thread, fullest below the middle
 export class Cocoon3D {
-  constructor({ low = false, linear = false } = {}) {
-    this.group = new THREE.Group(); this.body = new THREE.Group(); this.group.add(this.body);   // the top (where it hangs) at the origin, hanging down; scale = its length
-    const pts = []; for (let i = 0; i < 48; i++) { const s = i / 47; pts.push(new THREE.Vector2(i === 0 || i === 47 ? 0 : Math.max(.004, cocoonR(s)), -s)); }
-    const geo = new THREE.LatheGeometry(pts, low ? 28 : 48);
-    const U = this.U = { uWrap: { value: 1 }, uGlow: { value: 0 }, uCrack: { value: 0 }, uCrackY: { value: .8 }, uCapTop: { value: 0 }, uTime: { value: 0 }, uFade: { value: 1 }, uCapFade: { value: 1 } };
-    const fs = FSH(linear) + `uniform float uWrap, uGlow, uCrack, uCrackY, uCapTop, uPart, uTime, uFade, uCapFade;
-float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-void main(){ float u = vUv.x, s = vUv.y;
-  float th = smoothstep(s - .02, s + .14, uWrap * 1.16);                         // spun from the top down: thin and see-through at the growing edge
-  if (th < .02) discard;
-  float yc = uCrackY + .022 * sin(u * 43.98) + .012 * sin(u * 81.7 + 1.3);       // a ragged crack all the way round
-  if (uCrack > 0.) { float above = step(s, yc), keep = uCapTop > .5 ? 1. - above : above; if (uPart > .5) keep = 1. - keep; if (keep < .5) discard; }
-  else if (uPart > .5) discard;
-  vec3 N = normalize(vN) * (gl_FrontFacing ? 1. : -1.), V = normalize(vV);
-  float f1 = sin(u * 31.4 + s * 70.), f2 = sin(-u * 25.1 + s * 52. + 1.7), f3 = sin(u * 69.1 + s * 23.);
-  float fib = .5 + .5 * max(max(f1, f2), f3 * .6); fib = .55 + .45 * fib;                                 // fibres wound round it, crossing
-  vec3 silk = mix(vec3(.84, .79, .70), vec3(.97, .95, .89), fib) * (.86 + .14 * smoothstep(0., .25, s));
-  silk = mix(silk, vec3(.86, .67, .26), step(.986, hh(floor(vec2(u * 60., s * 34.)))) * .8);   // a few gold flecks
-  vec3 c = gl_FrontFacing ? lit(silk, N, V, 20., .18) : silk * .32 * vec3(1., .82, .66);       // inside: warm and dim
-  float thin = max(dot(N, V), 0.);
-  c += vec3(1., .78, .5) * uGlow * .55 * (.2 + .8 * thin) * (.7 + .3 * fib);         // the light inside, through the silk
-  c += vec3(1., .78, .45) * exp(-abs(s - yc) * 70.) * uCrack * 1.6;               // and pouring out of the crack
-  gl_FragColor = vec4(OUT(c), uFade * th * (uPart > .5 ? uCapFade : 1.)); }`;
-    this.main = new THREE.Mesh(geo, mat(fs, { ...U, uPart: { value: 0 } }, { side: THREE.DoubleSide }));
-    this.capPiv = new THREE.Group(); this.cap = new THREE.Mesh(geo, mat(fs, { ...U, uPart: { value: 1 } }, { side: THREE.DoubleSide })); this.capPiv.add(this.cap);
-    this.main.renderOrder = this.cap.renderOrder = 2; this.body.add(this.main, this.capPiv);
-    const silkFS = FSH(linear) + `uniform float uFade, uA; void main(){ vec3 N = normalize(vN) * (gl_FrontFacing ? 1. : -1.); gl_FragColor = vec4(OUT(lit(vec3(.93, .9, .84), N, normalize(vV), 30., .55)), uFade * uA); }`;
-    this.silkU = { uFade: U.uFade, uA: { value: 1 } }; this.silkMat = mat(silkFS, this.silkU, { side: THREE.DoubleSide });
-    this.helix = [[13, 1, 0], [10, -1, 2.1], [16, 1, 4.2]].slice(0, low ? 2 : 3).map(([tn, dir, ph]) => {
-      const cp = []; for (let i = 0; i <= 160; i++) { const s = .02 + i / 160 * .96, r = cocoonR(s) * 1.05 + .006, a = ph + dir * s * tn * Math.PI * 2; cp.push(new THREE.Vector3(Math.cos(a) * r, -s, Math.sin(a) * r)); }
-      const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cp), low ? 260 : 420, .003, 4, false), this.silkMat); m.renderOrder = 3; this.body.add(m); return m; });
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(.024, 12, 8), this.silkMat); pad.scale.y = .7; pad.renderOrder = 3; this.body.add(pad);
-    noCull(this.group); this.setHinge(.8, false);
+  constructor({ low = false } = {}) {
+    this.group = new THREE.Group();
+    const U = this.U = { uWind: { value: 0 }, uFade: { value: 1 }, uTime: { value: 0 }, uGlow: { value: 0 }, uOpen: { value: 0 }, uLive: { value: 0 }, uHang: { value: 1 }, uPx: { value: 1 } };
+    let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    // the threads
+    const N = low ? 60 : 150, M = low ? 90 : 150, pos = [], nor = [], tan = [], dat = [], col = [], idx = [], at = (v, ph, k) => { const r = coR(v) * k; return [Math.cos(ph) * r, -CO_H * k * Math.cos(Math.PI * v), Math.sin(ph) * r]; };
+    for (let i = 0; i < N; i++) {
+      const start = i / N, dir = rnd() < .5 ? 1 : -1, turns = 2.2 + rnd() * 2.6, ph0 = rnd() * 6.28, w = 1.2 + rnd() * 2.4, wp = rnd() * 6.28, mid = .5 + (rnd() - .5) * .3, amp = .2 + rnd() * .27, lay = 1.012 + .05 * start + rnd() * .012;
+      const art = rnd() < (start > .75 ? .16 : .34), gold = rnd(), c = art ? ART[Math.floor(rnd() * ART.length)] : [214 - gold * 34 + rnd() * 18, 190 - gold * 48 + rnd() * 16, 150 - gold * 62 + rnd() * 18], wd = (art ? .0021 : .0013) + rnd() * rnd() * .0022;
+      const P = []; for (let j = 0; j <= M; j++) { const t = j / M; P.push(at(Math.min(.985, Math.max(.015, mid + amp * Math.sin(wp + w * 6.28 * t))), ph0 + dir * turns * 6.28 * t, lay)); }
+      for (let j = 0; j <= M; j++) { const a = P[Math.max(0, j - 1)], b = P[Math.min(M, j + 1)], q = P[j], tl = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1, nx = q[0] / (CO_R * CO_R), ny = q[1] / (CO_H * CO_H), nz = q[2] / (CO_R * CO_R), nl = Math.hypot(nx, ny, nz) || 1;
+        for (const s of [-1, 1]) { pos.push(...q); nor.push(nx / nl, ny / nl, nz / nl); tan.push((b[0] - a[0]) / tl, (b[1] - a[1]) / tl, (b[2] - a[2]) / tl); dat.push(j / M, start, s, wd); col.push(c[0] / 255, c[1] / 255, c[2] / 255); }
+        if (j < M) { const k = (pos.length / 3) - 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } }
+    }
+    const tg = new THREE.BufferGeometry(); tg.setIndex(idx); for (const [n, a, k] of [['position', pos, 3], ['normal', nor, 3], ['aTan', tan, 3], ['aDat', dat, 4], ['aCol', col, 3]]) tg.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
+    const ALIVE = `float aY = vQ.y / ${CO_H.toFixed(3)}, alive = smoothstep(.055, .018, abs(vQ.x - .05 * sin(aY * 4.2 + uTime * 1.3) * (1. + .5 * sin(uTime * .7)))) * smoothstep(.95, .6, abs(aY + .04));`;   // the dark curled shape turning inside
+    const tm = mat(`varying vec3 vCol; varying float vS, vX, vZ, vL; varying vec3 vT; varying vec3 vQ; uniform float uFade, uGlow, uLive, uTime;
+void main(){ if (vX > 1.) discard; float n = sqrt(max(0., 1. - vS * vS)); vec3 T = normalize(vT), L = normalize(vec3(-.45, .6, .68));
+  float dl = dot(T, L), sp = pow(sqrt(max(0., 1. - dl * dl)), 26.), dif = (.2 + .8 * n) * (.24 + .76 * pow(clamp(vL * .62 + .38, 0., 1.), 1.25));
+  vec3 c = vCol * dif + vec3(1., .93, .8) * sp * n * .13 * max(vL + .3, 0.); ${ALIVE} c = c * (1. - alive * uGlow * uLive * .5 * max(vZ, 0.)) + vCol * vec3(1., .62, .3) * uGlow * .6 * pow(max(vZ, 0.), 1.4) * (1. - alive * uLive * .85) * (vX > 0. ? 0. : 1.); float a = smoothstep(1.02, .7, abs(vS)) * (vX > 0. ? 1. - vX * vX : 1.);
+  gl_FragColor = vec4(c, a * uFade * smoothstep(-1., -.2, vZ + .4 * uFade)); }`, U, { side: THREE.DoubleSide, vs: `attribute vec3 aTan, aCol; attribute vec4 aDat; uniform float uWind, uPx, uTime, uOpen; varying vec3 vCol, vQ; varying float vS, vX, vZ, vL; varying vec3 vT;
+void main(){ float p = clamp((uWind * 1.28 - aDat.y) / .28, 0., 1.), x = (aDat.x - p * 1.14) / .14; vX = p <= 0. ? 2. : x; vCol = aCol; vS = aDat.z;
+  vec3 q = position; float f = max(x, 0.); f = min(f, 1.);
+  q += normal * (f * f * .5) + aTan * f * .12 + vec3(sin(aDat.y * 90. + uTime * 2.), cos(aDat.y * 70. + uTime * 1.7), 0.) * f * f * .16;   // the end still in the air streams in from outside
+  float tip = smoothstep(.0, .11, position.y + ${CO_H.toFixed(3)}); q.xz *= 1. + uOpen * (1. - tip) * .3; q.y -= uOpen * (1. - tip) * .012;                              // the lower end parts
+  vec4 mv = modelViewMatrix * vec4(q, 1.); vT = normalize(normalMatrix * aTan); { vec3 nn = normalize(normalMatrix * normal); vZ = nn.z; vL = dot(nn, normalize(vec3(-.45, .6, .68))); } vQ = position; vec2 d = vT.xy; float l = length(d); d = l > .02 ? d / l : vec2(1., 0.);
+  float w = max(aDat.w, uPx * .55); mv.xyz += normalMatrix[2] * 0.; mv.xy += vec2(-d.y, d.x) * w * aDat.z * length(modelViewMatrix[0].xyz); gl_Position = projectionMatrix * mv; }` });
+    this.threads = new THREE.Mesh(tg, tm); this.threads.renderOrder = 6;
+    // the shell of silk under them
+    const sg = new THREE.LatheGeometry(Array.from({ length: 41 }, (_, i) => { const v = 1 - i / 40; return new THREE.Vector2(Math.max(1e-4, coR(v)), -CO_H * Math.cos(Math.PI * v)); }), low ? 40 : 64);
+    const sm3 = mat(FSH(false) + `varying vec3 vP; uniform float uWind, uFade, uTime, uGlow, uOpen, uLive;
+float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1., 0.)), f.x), mix(h2(i + vec2(0., 1.)), h2(i + vec2(1., 1.)), f.x), f.y); }
+vec3 fib(vec2 p, float a){ vec2 d = vec2(cos(a), sin(a)); float u = dot(p, d), w = dot(p, vec2(-d.y, d.x)) * 46. + vn(p * 5. + a) * 2.2; float k = floor(w), f = fract(w) - .5; return vec3(1. - smoothstep(.12, .5, abs(f)), h2(vec2(k, a * 10.)), vn(vec2(u * 7., k))); }
+void main(){ float ph = atan(vP.z, vP.x), y = vP.y / ${CO_H.toFixed(3)}; vec2 p = vec2(ph * .95, y * 1.9); vec3 N = normalize(vN), L = normalize(vec3(-.45, .6, .68));
+  vec3 a = fib(p, .55), b = fib(p + 3.1, -.62), c = fib(p + 7.7, .16); float lay = max(a.x * (.5 + .5 * a.z), max(b.x * (.45 + .55 * b.z), c.x * (.4 + .6 * c.z)));
+  float cov = smoothstep(.35, .95, uWind) * 1.35; if (lay * .55 + vn(p * 9.) * .45 > cov) discard;                                                   // it closes thread by thread
+  float e = ${CO_H.toFixed(3)} + vP.y, rag = .012 + .03 * vn(vec2(ph * 5., 1.)) + .014 * h2(vec2(floor(ph * 26.), 2.)); if (e < rag * 1.9 * uOpen) discard;               // the open end: torn, uneven
+  vec3 base = mix(vec3(.42, .33, .23), vec3(.80, .70, .53), lay);
+  float inside = gl_FrontFacing ? 0. : 1.; if (inside > .5) { gl_FragColor = vec4(base * .16 + vec3(.5, .2, .08) * uGlow * .5, uFade); return; }
+  float dif = .22 + .84 * pow(clamp(dot(N, L) * .62 + .38, 0., 1.), 1.25), z = max(N.z, 0.);
+  vec3 col = base * dif * (.8 + .2 * lay) + vec3(1., .95, .86) * pow(max(dot(N, normalize(L + vec3(0., 0., 1.))), 0.), 14.) * .12 * lay;
+  // what is alive inside: warm light through the silk, and its dark curled shape turning in it
+  vec3 vQ = vP; ${ALIVE} float body = alive;
+  float thr = pow(z, 1.3) * (.72 + .28 * sin(uTime * 3.1)) * (.55 + .45 * (1. - lay)); col += vec3(1., .55, .22) * thr * uGlow * (1. - body * uLive * .9); col *= 1. - body * uLive * uGlow * .42 * z;
+  gl_FragColor = vec4(col, uFade); }`, U, { side: THREE.DoubleSide, vs: `uniform float uOpen, uTime, uLive; varying vec3 vP; ${VARY}
+void main(){ vUv = uv; vP = position; vec3 q = position; float tip = smoothstep(0., .11, position.y + ${CO_H.toFixed(3)}); q.xz *= 1. + uOpen * (1. - tip) * .24; q.x += .006 * uLive * sin(position.y * 22. + uTime * 5.);
+  vec4 mv = modelViewMatrix * vec4(q, 1.); vN = normalize(normalMatrix * normal); vV = vec3(0., 0., 1.); gl_Position = projectionMatrix * mv; }` });
+    this.shell = new THREE.Mesh(sg, sm3); this.shell.renderOrder = 5;
+    // the one thread it hangs from, drawn down from the ring's rim (uHang 0..1 of its length), and its soft shadow for when it hangs over CenterPiece's wall
+    const lg = new THREE.PlaneGeometry(1, 1, 1, 24); lg.translate(0, -.5, 0);
+    this.line = new THREE.Mesh(lg, mat(`uniform float uFade; varying vec2 vUv; void main(){ float s = vUv.x * 2. - 1.; gl_FragColor = vec4(vec3(.9, .84, .73) * (.45 + .55 * sqrt(max(0., 1. - s * s))), smoothstep(1., .6, abs(s)) * uFade); }`, U, { vs: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }` })); this.line.renderOrder = 4;
+    this.shU = { uA: { value: 0 } };
+    this.sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat(`uniform float uA; varying vec2 vUv; void main(){ float d = length((vUv - .5) * 2.); gl_FragColor = vec4(0., 0., 0., uA * pow(max(0., 1. - d), 1.6)); }`, this.shU, { vs: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, depthWrite: false })); this.sh.renderOrder = -3;
+    this.body = new THREE.Group(); this.body.add(this.shell, this.threads); this.swing = new THREE.Group(); this.swing.add(this.sh, this.line, this.body); this.group.add(this.swing); noCull(this.group); this.spin = 0;
   }
-  setHinge(y, top) { this.capTop = top; const hx = cocoonR(y), hy = -y; this.hinge = [hx, hy]; this.capPiv.position.set(hx, hy, 0); this.cap.position.set(-hx, -hy, 0); this.U.uCrackY.value = y; this.U.uCapTop.value = top ? 1 : 0; }
-  reset() { this.set({ wrap: 0, spin: 0, glow: 0, crack: 0, fade: 1, capFade: 1, capOpen: 0, capDrop: 0, silkA: 1, sway: 0, breathe: 0 }); this.group.visible = true; }
-  set(o) {
-    const U = this.U;
-    if (o.wrap != null) U.uWrap.value = o.wrap; if (o.glow != null) U.uGlow.value = o.glow; if (o.crack != null) U.uCrack.value = o.crack;
-    if (o.fade != null) U.uFade.value = o.fade; if (o.capFade != null) U.uCapFade.value = o.capFade; if (o.silkA != null) this.silkU.uA.value = o.silkA;
-    if (o.spin != null) for (const m of this.helix) { const c = m.geometry.index.count; m.geometry.setDrawRange(0, Math.floor(c * C01(o.spin) / 3) * 3); m.visible = o.spin > .001; }
-    if (o.sway != null) this.body.rotation.z = o.sway;
-    if (o.breathe != null) { this.main.scale.set(1 + o.breathe, 1, 1 + o.breathe); this.cap.scale.copy(this.main.scale); }
-    if (o.capOpen != null || o.capDrop != null) { const op = o.capOpen ?? 0, dr = o.capDrop ?? 0, [hx, hy] = this.hinge;
-      if (this.capTop) { this.capPiv.rotation.z = -op * 1.7; this.capPiv.position.set(hx + dr * .35, hy + dr * .45, 0); }
-      else { this.capPiv.rotation.z = op * 1.4; this.capPiv.position.set(hx + dr * .1, hy - dr * .7, 0); } }
+  /* o.wind 0..1 silk round it · o.spin: how far it has turned (radians) · o.glow, o.live: light and movement inside · o.open: the lower end · o.hang 0..1: its thread let down · o.top: where the thread starts · o.sway */
+  set(o, now, px) {
+    const U = this.U, top = o.top ?? .955, y = CO_Y + (o.dy ?? 0), y1 = y + CO_H - .004; U.uTime.value = now / 1000; U.uWind.value = o.wind ?? 0; U.uGlow.value = o.glow ?? 0; U.uLive.value = o.live ?? 0; U.uOpen.value = o.open ?? 0; U.uFade.value = o.fade ?? 1; U.uPx.value = px;
+    this.group.visible = U.uFade.value > .003; this.swing.position.set(0, top, 0); this.swing.rotation.z = o.sway ?? 0;
+    this.body.position.set(0, y - top, 0); this.body.rotation.y = o.spin ?? 0; const b = 1 + (o.breath ?? 0); this.body.scale.set(b, 1 + (b - 1) * .4, b);
+    this.shell.visible = U.uWind.value > .33; this.threads.visible = U.uWind.value > 0;
+    this.line.visible = (o.hang ?? 1) > .001; this.line.scale.set(Math.max(.0055, px * 1.6), Math.max(1e-4, (top - y1) * (o.hang ?? 1)), 1);
+    this.shU.uA.value = o.shadow ?? 0; this.sh.visible = this.shU.uA.value > .002; this.sh.position.set(.05, y - top - .07, -.4); this.sh.scale.set(CO_R * 3.6, CO_H * 2.9, 1);
   }
 }
-
-/* a thread of silk between two points */
-class Thread {
-  constructor(linear) { this.U = { uCol: { value: rgb('#efe9dd') }, uFade: { value: 1 }, uGloss: { value: 30 }, uSpec: { value: .5 } };
-    this.m = noCull(new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), mat(glossFS(linear), this.U, { side: THREE.DoubleSide }))); this.m.renderOrder = 3; this.m.visible = false; }
-  set(ax, ay, bx, by, r, a = 1) { const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1e-6; this.m.position.set((ax + bx) / 2, (ay + by) / 2, 0); this.m.rotation.set(0, 0, Math.atan2(dy, dx) - Math.PI / 2); this.m.scale.set(r, l, r); this.U.uFade.value = a; this.m.visible = a > .003; }
-}
+const ss1 = t => t * t * (3 - 2 * t);
 
 /* =========================================================
    THE LAYER: a see-through 3D canvas over the page, in screen pixels (y up inside: scene y = -screen y).
@@ -339,8 +367,8 @@ export function createCreatureLayer({ inside = null, after = null, z = 62, worm 
   if (worm) { L.worm = new Worm3D({ low }); scene.add(L.worm.group); parts.push(L.worm.group); }
   if (butterfly) {
     const tex = new THREE.TextureLoader().load(wings, () => { L.texReady = true; }); tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 4;
-    L.butterfly = new Butterfly3D(tex); L.cocoon = new Cocoon3D({ low }); L.thread = new Thread(false);
-    scene.add(L.butterfly.group, L.cocoon.group, L.thread.m); parts.push(L.butterfly.group, L.cocoon.group, L.thread.m);
+    L.butterfly = new Butterfly3D(tex); L.cocoon = new Cocoon3D({ low }); L.wingImg = () => tex.image;
+    scene.add(L.butterfly.group, L.cocoon.group); parts.push(L.butterfly.group, L.cocoon.group);
   }
   // compile every shader now, so nothing stalls the first time it appears
   parts.forEach(p => { p.visible = true; }); try { renderer.compile(scene, cam); } catch (e) {} parts.forEach(p => { p.visible = false; });
@@ -357,136 +385,137 @@ export function createCreatureLayer({ inside = null, after = null, z = 62, worm 
   requestAnimationFrame(loop);
   L.focusAt = null;   // where on the ring the light should fall (ring units), set by the stories
   L.syncRing = () => { if (L.ringFn) { const r = L.ringFn(); if (r) { ring.position.set(r[0], -r[1], 0); ring.scale.setScalar(Math.max(1e-3, r[2])); } } };
-  L.tween = (ms, fn) => new Promise(res => { ms *= window.__cslow || 1; const t0 = performance.now(); let lt = t0; const h = now => { const s = Math.min(1, (now - t0) / ms), dt = Math.min(.05, Math.max(.001, (now - lt) / 1000)); lt = now; fn(s, now, dt); if (s >= 1) { L.hooks.delete(h); res(); } }; L.hooks.add(h); });
+  L.tween = (ms, fn) => new Promise(res => { const t0 = performance.now(); let lt = t0; const h = now => { const s = Math.min(1, (now - t0) / ms), dt = Math.min(.05, Math.max(.001, (now - lt) / 1000)); lt = now; fn(s, now, dt); if (s >= 1) { L.hooks.delete(h); res(); } }; L.hooks.add(h); });
   if (butterfly) { L.enterStory = from => enterStory(L, from); L.leaveStory = o => leaveStory(L, o); }
   return L;
 }
 
-/* ---------- going in: your butterfly lands in the ring, is spun into a cocoon, and a worm comes out ---------- */
-const WL = .3, LEN = .58, AY = .5, RIM = .965, CURSOR_PX = 32, WR = .038, WS = .0139;   // wing, cocoon length, where it hangs; the worm's radius and spacing in the cocoon
+/* ---------- going in: your butterfly comes to rest in the ring, folds its wings, threads in the colours of his works wind it into a cocoon; something moves inside; the worm crawls out ---------- */
+const WL = .3, WB = .4, CURSOR_PX = 32, WR = .05, WS = .0185, MID = [0, CO_Y];   // the wing in flight, and at rest; the worm's radius and spacing in the ring; where it happens
+const INK = [[54, 117, 217], [193, 35, 44], [193, 163, 58], [214, 136, 106], [62, 120, 214], [137, 92, 33]];   // the works' colours, still in its skin when it wakes
+// the way the worm goes: curled round once inside the cocoon, out through its lower end, and off along the ring. By arc length, so its body follows exactly where its head has been
+const WAY = (() => {
+  const P = []; for (let i = 0; i <= 150; i++) { const a = Math.PI * (.62 - 2.12 * i / 150); P.push([Math.cos(a) * .066, CO_Y + .02 + Math.sin(a) * .15]); }   // the curl, ending at the bottom
+  const e = P[P.length - 1], bz = (a, b, c, d, n) => { for (let i = 1; i <= n; i++) { const t = i / n, u = 1 - t; P.push([0, 1].map(k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k])); } };
+  bz(e, [e[0] - .02, e[1] - .03], [0, CO_Y - .22], [0, CO_Y - CO_H - .03], 40); const o = P.length - 1; bz(P[o], [0, -.36], [-.1, -.45], [-.24, -.4], 60); bz(P[P.length - 1], [-.44, -.33], [-.5, -.02], [-.32, .02], 70); bz(P[P.length - 1], [-.16, .055], [-.2, -.42], [-.02, -.43], 80);
+  const D = [0]; for (let i = 1; i < P.length; i++) D.push(D[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const at = s => { if (s <= 0) return P[0]; let a = 0, b = D.length - 1; if (s >= D[b]) return P[b]; while (b - a > 1) { const m = a + b >> 1; if (D[m] > s) b = m; else a = m; } const f = (s - D[a]) / (D[b] - D[a]); return [lerp(P[a][0], P[b][0], f), lerp(P[a][1], P[b][1], f)]; };
+  return { at, out: D[o], len: D[D.length - 1], curl: D[150] };
+})();
+// how it lies curled up in there, head first (when it has come back it goes in from below, so the head is at the top end of the curl)
+const LIE = Array.from({ length: WORM_N }, (_, i) => WAY.at(.02 + WS * i));
+const wayPts = (P, s) => { for (let i = 0; i < WORM_N; i++) { const q = WAY.at(Math.max(0, s - WS * i)); P[i][0] = q[0]; P[i][1] = q[1]; } };
 function enterStory(L, from) {
-  const B = L.butterfly, C = L.cocoon, W = L.worm, T = L.thread, ring = L.ring, sim = new WormSim();
-  let ph = 0, rad = WR, sp = WS, look = 0;
+  const B = L.butterfly, C = L.cocoon, W = L.worm, ring = L.ring, sim = new WormSim();
+  let ph = 0, rad = WR, sp = WS, look = 0, spin = 0, swT = 0, sw = 0, last = {};
   const worm = (o = {}) => W.update(sim.p, { rad, look, lift: 0, glow: 1, hue: TEAL, shadow: 0, ...o });
+  // the cocoon swings from its thread like anything that hangs: every push dies away again
+  const co = (o, now, dt) => { swT += dt; last = o; C.set({ spin, sway: sw * Math.sin(swT * 2.7) * Math.exp(-swT * .5) + .008 * Math.sin(now / 900), ...o }, now, 1 / Math.max(1, ring.scale.x)); };
+  const push = a => { sw = a; swT = 0; };
   return {
     async run() {
       L.syncRing(); const R = ring.scale.x, rp = ring.position;
       const f = from || { x: rp.x + R * .8, y: -(rp.y + R * .9), heading: 0, scale: CURSOR_PX };
-      const p0 = [(f.x - rp.x) / R, (-f.y - rp.y) / R], s0 = f.scale / R, tgt = [0, AY - .13], hang = [0, AY - .21];
-      const c1 = [p0[0] * .35 + .4 * (p0[0] >= 0 ? 1 : -1), Math.max(p0[1], tgt[1]) + .4];
+      const p0 = [(f.x - rp.x) / R, (-f.y - rp.y) / R], s0 = f.scale / R, c1 = [p0[0] * .35 + .4 * (p0[0] >= 0 ? 1 : -1), Math.max(p0[1], MID[1]) + .4];
       let hx = p0[0], hy = p0[1], hd = f.heading || 0;
-      ring.add(B.group, C.group, W.group, T.m); W.group.visible = false; C.group.visible = false;
-      // it leaves your hand and flies into the circle; a silk line comes down from the top of the ring to meet it
-      await L.tween(1500, (s, now, dt) => {
-        const e = ease(s), u = 1 - e, nx = u * u * p0[0] + 2 * u * e * c1[0] + e * e * tgt[0], ny = u * u * p0[1] + 2 * u * e * c1[1] + e * e * tgt[1];
-        if (Math.hypot(nx - hx, ny - hy) > 1e-5) hd += angD(Math.atan2(ny - hy, nx - hx) - Math.PI / 2, hd) * .16; hx = nx; hy = ny;
-        ph += dt * 24;
-        L.focusAt = [hx, hy];
-        B.pose({ x: hx + Math.sin(now / 170) * .006, y: hy, heading: hd * (1 - sm((s - .7) / .3)), flap: .2 + .55 * (.5 + .5 * Math.sin(ph)), bend: Math.cos(ph) * .25,
-          scale: lerp(s0, WL, ease(s)), shadow: .16, shadowOff: [5, -8] });
-        T.set(0, RIM, 0, lerp(RIM, tgt[1] + .05, sm((s - .15) / .7)), .004);
+      ring.add(B.group, C.group, W.group); C.group.position.set(0, 0, 0); C.group.scale.setScalar(1); W.group.position.set(0, 0, -.1); W.group.scale.setScalar(1); W.group.visible = false; C.group.visible = false;
+      // it leaves your hand and flies into the circle, while a single thread comes down from the rim to meet it
+      await L.tween(1350, (s, now, dt) => {
+        const e = ease(s), u = 1 - e, nx = u * u * p0[0] + 2 * u * e * c1[0] + e * e * MID[0], ny = u * u * p0[1] + 2 * u * e * c1[1] + e * e * MID[1];
+        if (Math.hypot(nx - hx, ny - hy) > 1e-5) hd += angD(Math.atan2(ny - hy, nx - hx) - Math.PI / 2, hd) * .16; hx = nx; hy = ny; ph += dt * 24; L.focusAt = [hx, hy];
+        B.pose({ x: hx + Math.sin(now / 170) * .006, y: hy, heading: hd * (1 - sm((s - .7) / .3)), flap: .2 + .55 * (.5 + .5 * Math.sin(ph)), bend: Math.cos(ph) * .25, scale: lerp(s0, WL, ease(s)), shadow: .16, shadowOff: [5, -8] });
+        co({ wind: 0, hang: ease(C01((s - .45) / .55)) }, now, dt);
       });
-      // it lands on the end of the line, turns side-on and folds its wings shut
-      await L.tween(900, (s, now, dt) => {
-        ph += dt * lerp(24, 5, s); const k = sm((s - .25) / .75); L.focusAt = [0, hang[1]];
-        B.pose({ x: 0, y: lerp(tgt[1], hang[1], ease(Math.min(1, s * 1.6))), heading: 0, flap: lerp(.2 + .55 * (.5 + .5 * Math.sin(ph)), 1.45, k), roll: -Math.PI / 2 * sm((s - .3) / .7), scale: WL, shadow: .16 * (1 - s) });
-        T.set(0, RIM, 0, lerp(tgt[1] + .05, hang[1] + .045, s), .004);
-      });
-      // silk winds round it from the top down; inside, its wings shrink and fold away along its body
-      C.group.position.set(0, AY, 0); C.group.scale.setScalar(LEN); C.setHinge(.8, false); C.reset(); L.focusAt = [0, AY - LEN * .45];
-      await L.tween(2600, (s, now) => {
-        C.set({ spin: ease(s), wrap: sm((s - .08) / .85), glow: .15 * s, sway: Math.sin(now / 700) * .03 * (1 - s) });
-        const k = sm(s / .7);
-        B.pose({ x: 0, y: hang[1] - .008 * Math.sin(now / 110) * (1 - s), heading: 0, flap: 1.45, roll: -Math.PI / 2, scale: WL * lerp(1, .85, s), wingScale: lerp(1, .38, k), tuck: 1.5 * k, shadow: 0 });
-      });
+      // it takes hold of the thread, opens its wings to you once, wide, and is still
+      push(.03);
+      await L.tween(850, (s, now, dt) => { ph += dt * lerp(24, 4, C01(s * 2)); const k = ease(C01(s * 1.7)); L.focusAt = MID; const a = sw * Math.sin(swT * 2.7) * Math.exp(-swT * .5), tp = .955 - MID[1];
+        B.pose({ x: MID[0] + Math.sin(a) * tp, y: MID[1], heading: a, flap: lerp(.2 + .55 * (.5 + .5 * Math.sin(ph)), .04, k), bend: .12 * Math.sin(s * 9) * (1 - s), scale: lerp(WL, WB, k), shadow: .16, shadowOff: [5, -8] }); co({ wind: 0 }, now, dt); });
+      // the wings close over its back, and the first threads come in; it turns slowly as they wind round it, until nothing of it shows
+      push(.022);
+      await L.tween(3000, (s, now, dt) => {
+        const fo = ease(C01(s / .3)), w = .985 * (s < .12 ? 0 : Math.pow((s - .12) / .88, .82)), v = 5.2 * sm(C01((s - .1) / .2)) * (1 - sm((s - .72) / .28)); spin += v * dt; L.focusAt = MID;
+        const show = w < .8; if (show) B.pose({ x: 0, y: MID[1] + .015, heading: 0, roll: Math.sin(spin) * .5 * sm((s - .2) / .15), flap: lerp(.04, 1.47, fo), tuck: .55 * fo, bend: .3 * Math.sin(Math.PI * fo), scale: WB * lerp(1, .8, sm((s - .12) / .35)), wingScale: lerp(1, .74, sm((s - .15) / .35)), thin: lerp(1, .12, fo), shadow: .16 * (1 - fo), shadowOff: [5, -8] }); else B.group.visible = false;
+        co({ wind: w, breath: .01 * Math.sin(now / 160) * (1 - s) }, now, dt); });
       B.group.visible = false;
-      // it rests; the cocoon breathes, lit from inside like a heartbeat
-      await L.tween(1100, (s, now) => { const beat = Math.pow(Math.max(0, Math.sin(s * Math.PI * 2 - .3)), 3);
-        C.set({ glow: .2 + .7 * beat, silkA: lerp(1, .2, s), breathe: .035 * beat, sway: Math.sin(now / 900) * .02 }); });
-      // a ragged crack opens round its lower end, light pouring out
-      await L.tween(800, (s, now) => C.set({ crack: sm(s), glow: .5 + .4 * s, sway: Math.sin(now / 40) * .012 * s }));
-      // the end drops away and a worm's head pushes out, and looks round
-      sim.lay(0, AY - .8 * LEN + .012, -Math.PI / 2, sp); W.group.visible = true;
-      await L.tween(1300, (s, now, dt) => {
-        C.set({ crack: 1, glow: lerp(.9, .4, s), capOpen: ease(Math.min(1, s * 1.6)), capDrop: s * s, capFade: 1 - sm((s - .4) / .6), sway: Math.sin(now / 600) * .015 });
-        sim.step(Math.sin(now / 300) * .02 * sm(s * 2 - 1), lerp(AY - .8 * LEN + .012, AY - .8 * LEN - .09, ease(Math.min(1, s * 1.5))), dt, .25, sp, now, .3);
-        look = Math.sin(s * Math.PI * 2.5) * sm(s * 3 - .5); worm(); L.focusAt = [sim.p[0][0], sim.p[0][1] + .08];
-      });
-      // it crawls out and down over the ring; the empty shell and its thread fade away
-      const a = [sim.p[0][0], sim.p[0][1]], b = [a[0], a[1] - .22], c = [.32, -.3], d = [.1, -.5];
-      await L.tween(1800, (s, now, dt) => {
-        const t = ease(s), u = 1 - t, tx = u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0], ty = u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1];
-        sim.step(tx, ty, dt, .6, sp, now, 1); rad = lerp(WR, WR * 1.15, s); look *= .9; worm(); L.focusAt = [sim.p[4][0], sim.p[4][1]];
-        C.set({ fade: 1 - sm((s - .5) / .5), glow: .4 * (1 - s), sway: Math.sin(now / 600) * .015 }); T.set(0, RIM, 0, hang[1] + .045, .004, 1 - sm((s - .45) / .55));
-      });
-      C.group.visible = false; T.m.visible = false;
+      // quiet. Then a warm light, and a dark shape turning in it; it kicks, twice
+      let k1 = 0, k2 = 0;
+      await L.tween(1800, (s, now, dt) => { if (s > .42 && !k1) { k1 = 1; push(.05); } if (s > .7 && !k2) { k2 = 1; push(-.075); }
+        const g = sm(s / .35) * (.75 + .25 * Math.sin(s * 17)), kick = Math.exp(-Math.pow((s - .44) / .03, 2)) + 1.3 * Math.exp(-Math.pow((s - .72) / .03, 2));
+        co({ wind: lerp(.985, 1, s), glow: g, live: sm((s - .1) / .3), breath: .012 * Math.sin(s * 20) * s + .03 * kick, open: .25 * sm((s - .8) / .2) }, now, dt); });
+      // the lower end opens; a head comes out, looks left and right, and the rest of it follows, out along the ring
+      const s0w = WAY.out - .05, peek = WAY.out + .055, end = WAY.len; push(.03);
+      await L.tween(1250, (s, now, dt) => { const e = ease(C01(s / .5)); wayPts(sim.p, lerp(s0w, peek, e) + .012 * Math.sin(s * 9)); look = Math.sin(C01((s - .42) / .55) * Math.PI * 2) * .9; W.group.visible = true;
+        worm({ pal: INK, palA: 1, sleepy: 1 - sm((s - .3) / .2), glow: .55 + .45 * s }); co({ wind: 1, glow: lerp(1, .6, s), live: 1 - s, open: lerp(.25, 1, sm(s / .45)), breath: .02 * Math.sin(Math.PI * C01(s / .5)) }, now, dt); L.focusAt = [0, lerp(MID[1], -.12, sm(s))]; });
+      push(.06);
+      await L.tween(2000, (s, now, dt) => { const e = s * s * (3 - 2 * s) * .55 + s * .45; wayPts(sim.p, lerp(peek, end, e) + .006 * Math.sin(now / 95)); look *= .92; const lt = sm((s - .35) / .3); W.group.position.z = lerp(-.1, .25, lt);
+        rad = lerp(WR, WR * 1.1, s); worm({ pal: s < .97 ? INK : [], palA: 1 - sm((s - .3) * 1.5) }); co({ wind: 1, glow: .6 * (1 - s), open: 1 }, now, dt); L.focusAt = [lerp(0, sim.p[4][0], sm(s * 2)), lerp(-.12, sim.p[4][1], sm(s * 2))]; });
+      W.group.position.z = 0;
     },
     headRing() { return sim.p[0]; },
-    // through the liquid surface: the worm leaves the ring for the screen, crawling to where CenterPiece's worm will be
+    // through the liquid surface: the worm leaves the ring for the screen, crawling to where CenterPiece's worm will be. The empty cocoon stays behind with the ring
     portal(ms, tx, ty, radT, spT) {
       const r = ring, toS = p => { p[0] = r.position.x + p[0] * r.scale.x; p[1] = r.position.y + p[1] * r.scale.y; };
       sim.p.forEach(toS); rad *= r.scale.x; sp *= r.scale.x; L.scene.add(W.group);
       const rad0 = rad, sp0 = sp, T2 = [tx, -ty];
-      return L.tween(ms, (s, now, dt) => { const k = ease(s), nsp = lerp(sp0, spT, k); sim.rescale(nsp / sp); sp = nsp; rad = lerp(rad0, radT, k);
+      return L.tween(ms, (s, now, dt) => { const k = ease(s), nsp = lerp(sp0, spT, k); sim.rescale(nsp / sp); sp = nsp; rad = lerp(rad0, radT, k); co({ ...last, glow: 0, fade: 1 - sm((s - .1) / .5) }, now, dt);
         const h = sim.p[0], dd = Math.hypot(T2[0] - h[0], T2[1] - h[1]); sim.step(T2[0], T2[1], dt, Math.max(60, dd / Math.max(.06, (1 - s) * ms / 1000)), sp, now, .5);
-        worm({ lift: k, shadow: .3 * k }); });
+        worm({ lift: k, shadow: .3 * k }); }).then(() => { C.group.visible = false; });
     },
     wormScreen() { return sim.p.map(p => [p[0], -p[1]]); },
-    // CenterPiece's worm now lies exactly under this one: ride along on it until its page has settled, then let it go
-    follow(get, ms) {
-      return L.tween(ms, (s, now) => { const w = get && get(); if (w && w.pts) { sim.copy(w.pts.map(p => [p[0], -p[1]])); rad = .009 * w.rmW * w.g; } worm({ lift: 1, shadow: 0 }); })
-        .then(() => { W.group.visible = false; });
+    // from the moment CenterPiece starts to show, this worm IS its worm: it moves exactly as the one there does, which stays unseen until this one is let go (`swap`), so there is only ever one
+    follow(get, ms, swap) {
+      return L.tween(ms, (s, now) => { const w = get && get(); if (w && w.pts) { sim.copy(w.pts.map(p => [p[0], -p[1]])); rad = .009 * w.rmW * w.g; } worm({ lift: 1, shadow: .3, now }); })
+        .then(() => { swap && swap(); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }).then(() => { W.group.visible = false; });
     },
   };
 }
 
-/* ---------- coming back: CenterPiece's worm climbs up, is spun into a cocoon, and your butterfly comes out ---------- */
+/* ---------- coming back: CenterPiece's worm crawls up and curls, the threads wind round it, and when they come undone your butterfly is inside ---------- */
 function leaveStory(L, { Rc }) {
-  const B = L.butterfly, C = L.cocoon, W = L.worm, T = L.thread, ring = L.ring, sim = new WormSim();
-  const Ls = LEN * Rc, Ax = L.w / 2, Ay = L.h / 2 - AY * Rc;   // where the cocoon will hang (its top), on screen: right where it will be on the ring
-  let rad = 20, sp = 10, ph = 0;
+  const B = L.butterfly, C = L.cocoon, W = L.worm, ring = L.ring, sim = new WormSim();
+  const Cx = L.w / 2, Cy = -L.h / 2, on = p => [Cx + p[0] * Rc, Cy + p[1] * Rc], lie = LIE.map(on);   // on screen, right where the ring will be
+  let rad = 20, sp = 10, ph = 0, loc = LIE, spin = 0, sw = 0, swT = 0, top = 2.6, inRing = false;
   const worm = (o = {}) => W.update(sim.p, { rad, lift: 1, glow: 1, hue: TEAL, shadow: .3, ...o });
+  const co = (o, now, dt) => { swT += dt; C.set({ spin, top, sway: sw * Math.sin(swT * 2.7) * Math.exp(-swT * .5) + .006 * Math.sin(now / 900), ...o }, now, 1 / Math.max(1, inRing ? ring.scale.x : Rc)); };
+  const push = a => { sw = a; swT = 0; };
   return {
     takeFrom(w) {
-      L.scene.add(W.group, C.group, T.m, B.group); W.group.position.set(0, 0, 0); W.group.scale.setScalar(1);
+      L.scene.add(W.group, C.group, B.group); W.group.position.set(0, 0, 0); W.group.scale.setScalar(1); C.group.position.set(Cx, Cy, 0); C.group.scale.setScalar(Rc); C.group.visible = false; B.group.visible = false;
       if (w && w.pts) { sim.copy(w.pts.map(p => [p[0], -p[1]])); rad = .009 * w.rmW * w.g; sp = .0056 * Math.pow(w.g, .35) * w.rmW; }
       else { sp = .009 * L.w; rad = .03 * L.w; sim.lay(L.w / 2, -L.h * .6, Math.PI / 2, sp); }
       worm();
     },
-    // it climbs up a line of silk let down from above
+    // it crawls to the middle and curls up, while a thread comes down to it
     climb(ms) {
-      const tgt = [Ax, -(Ay + .1 * Ls)], h0 = sim.p[0], speed = Math.hypot(tgt[0] - h0[0], tgt[1] - h0[1]) / (ms / 1000) * 1.35;
-      return L.tween(ms, (s, now, dt) => { sim.step(tgt[0], tgt[1], dt, speed, sp, now, 1); sim.hang(Ax + Math.sin(now / 500) * 4, (1 - Math.exp(-dt * 3)) * s);
-        worm({ shadow: .3 * (1 - s), lift: 1 - s }); T.set(Ax, 40, Ax, lerp(40, sim.p[0][1], sm(s * 1.4)), 1.3); });
+      const p0 = sim.p.map(p => p.slice()), rad0 = rad, tail = lie[WORM_N - 1], n = WORM_N - 1;
+      return L.tween(ms, (s, now, dt) => { const e = ease(s), k = Math.min(1, s * 1.7);
+        if (k < 1) { const h = sim.p[0], tx = lerp(p0[0][0], tail[0], ease(k)), ty = lerp(p0[0][1], tail[1], ease(k)); sim.step(tx, ty, dt, 4000, lerp(sp, WS * Rc, e), now, .4); loc = null; }
+        else { if (!loc) { loc = sim.p.map(p => p.slice()); } const q = ease(C01((s - 1 / 1.7) / (1 - 1 / 1.7))); for (let i = 0; i <= n; i++) { const a = loc[i], v = q * n - i;   // its head runs on round the curl, the rest follows in its track
+            const at = v >= 0 ? lie[Math.max(0, Math.round(n - v))] : loc[Math.min(n, Math.max(0, Math.round(i - q * n)))]; const kf = 1 - Math.exp(-dt * 26); sim.p[i][0] += (at[0] - sim.p[i][0]) * kf; sim.p[i][1] += (at[1] - sim.p[i][1]) * kf; } }
+        rad = lerp(rad0, WR * Rc, e); worm({ lift: 1 - s, shadow: .3 }); co({ wind: 0, hang: ease(C01((s - .35) / .65)) }, now, dt); });
     },
-    // it draws itself up small and silk winds round it
+    // the threads wind round it until it is gone from sight
     spin(ms) {
-      C.group.position.set(Ax, -Ay, 0); C.group.scale.setScalar(Ls); C.setHinge(.2, true); C.reset();
-      const rad0 = rad, sp0 = sp, radC = WR / LEN * Ls, spC = WS / LEN * Ls;
-      return L.tween(ms, (s, now, dt) => { const k = sm(s / .6), nsp = lerp(sp0, spC, k); sim.rescale(nsp / sp); sp = nsp; rad = lerp(rad0, radC, k); sim.hang(Ax, 1 - Math.exp(-dt * 6));
-        worm({ shadow: 0, lift: 0 }); C.set({ spin: ease(s), wrap: sm((s - .1) / .85), glow: .15 * s, sway: Math.sin(now / 700) * .03 * (1 - s) }); T.set(Ax, 40, Ax, -Ay, 1.3); })
-        .then(() => { W.group.visible = false; });
+      const p1 = sim.p.map(p => p.slice()); push(.025);
+      return L.tween(ms, (s, now, dt) => { const q = ease(C01(s / .16)); for (let i = 0; i < WORM_N; i++) { sim.p[i][0] = lerp(p1[i][0], lie[i][0], q); sim.p[i][1] = lerp(p1[i][1], lie[i][1], q); }
+        const w = s < .06 ? 0 : Math.pow((s - .06) / .94, .82); spin += 5.2 * sm(s * 5 - .3) * (1 - sm((s - .72) / .28)) * dt; rad = WR * Rc * lerp(1, .84, sm(s * 2)); W.group.position.z = -.03 * Rc;
+        if (w < .8) worm({ pal: INK, palA: sm(s * 4), glow: 1 - .8 * sm(s * 3), shadow: .3 * (1 - s), lift: 0, sleepy: sm(s * 4) }); else W.group.visible = false;
+        co({ wind: w, shadow: .5 * sm(s * 1.5) }, now, dt); }).then(() => { W.group.visible = false; W.group.position.z = 0; });
     },
-    // it hangs there, glowing, while you come back out through the ring (the line now runs up to the ring's rim)
-    hold(ms, rf) {
-      return L.tween(ms, (s, now) => { const beat = Math.pow(Math.max(0, Math.sin(s * Math.PI * 3)), 3); C.set({ glow: .2 + .5 * beat, silkA: lerp(1, .4, s), breathe: .03 * beat, sway: Math.sin(now / 900) * .02 });
-        const r = rf && rf(), top = r ? Math.max(-40, r[1] - RIM * r[2]) : -40; T.set(Ax, -top, Ax, -Ay, 1.3); });
-    },
-    toRing() { L.syncRing(); ring.attach(C.group); L.focusAt = [0, C.group.position.y - C.group.scale.x * .4]; ring.add(T.m); T.set(0, RIM, 0, C.group.position.y, .004); },
-    // the top cracks off; your butterfly climbs out, its wings opening, and turns to you
+    // it hangs there, breathing, while you come back out through the ring
+    hold(ms) { push(.05); return L.tween(ms, (s, now, dt) => { top = lerp(2.6, .955, sm((s - .35) / .5)); co({ wind: 1, glow: .7 * sm(s * 1.6 - .3) * (.8 + .2 * Math.sin(s * 14)), live: sm(s * 2 - .6), breath: .012 * Math.sin(s * 18), shadow: .5 * (1 - sm(s * 2.2)) }, now, dt); }); },
+    toRing() { L.syncRing(); ring.attach(C.group); this.g0 = [C.group.position.clone(), C.group.scale.x]; inRing = true; top = .955; L.focusAt = MID; },
+    // the threads let go, one after another, and stream away; your butterfly is in there, its wings still soft and folded; they fill out, and open
     async hatch() {
-      const A = C.group.position.y, S = C.group.scale.x; ring.add(B.group);
-      await L.tween(900, (s, now) => { C.set({ crack: sm(s), glow: .5 + .4 * s, sway: Math.sin(now / 40) * .012 * s }); T.set(0, RIM, 0, A, .004); });
-      await L.tween(1000, (s, now) => { C.set({ capOpen: ease(Math.min(1, s * 1.7)), capDrop: s * s, capFade: 1 - sm((s - .3) / .7), glow: lerp(.9, .5, s), sway: Math.sin(now / 600) * .012 });
-        B.pose({ x: 0, y: lerp(A - .32 * S, A + .02, ease(s)), heading: 0, roll: -Math.PI / 2, flap: 1.45, tuck: 1.5, wingScale: .38, scale: WL * .85, shadow: 0 }); });
-      await L.tween(1100, s => { const k = ease(s);
-        B.pose({ x: 0, y: A + .02 + .04 * k, heading: 0, roll: -Math.PI / 2, flap: 1.45, tuck: lerp(1.5, .15, k), wingScale: lerp(.38, 1, k), scale: lerp(WL * .85, WL, k), shadow: 0 });
-        C.set({ fade: 1 - .5 * s, glow: .5 * (1 - s) }); T.set(0, RIM, 0, A, .004, 1 - .5 * s); });
-      await L.tween(800, (s, now, dt) => { ph += dt * lerp(4, 22, s); const k = ease(s);
-        L.focusAt = [0, A + .08];
-        B.pose({ x: 0, y: A + .06 + .02 * k, heading: 0, roll: lerp(-Math.PI / 2, 0, k), flap: lerp(1.45, .3 + .45 * (.5 + .5 * Math.sin(ph)), k), tuck: .15 * (1 - k), scale: WL, bend: Math.cos(ph) * .2 * k, shadow: 0 });
-        C.set({ fade: .5 * (1 - s) }); T.set(0, RIM, 0, A, .004, .5 * (1 - s)); });
-      C.group.visible = false; T.m.visible = false;
+      ring.add(B.group); const [p, k0] = this.g0; push(.06);
+      await L.tween(700, (s, now, dt) => { const e = ease(s); C.group.position.set(p.x * (1 - e), p.y * (1 - e), 0); C.group.scale.setScalar(lerp(k0, 1, e)); co({ wind: 1, glow: .7 + .3 * Math.sin(s * Math.PI), live: 1 - s, breath: .03 * Math.exp(-Math.pow((s - .3) / .06, 2)) + .04 * Math.exp(-Math.pow((s - .75) / .06, 2)) }, now, dt); });
+      C.group.position.set(0, 0, 0); C.group.scale.setScalar(1);
+      await L.tween(2300, (s, now, dt) => { const w = 1 - ease(C01(s / .86)), gr = sm((s - .3) / .6); spin -= 4.6 * sm(s * 5) * (1 - sm((s - .6) / .3)) * dt;
+        co({ wind: w, glow: .7 * (1 - sm(s * 2.4)), hang: 1 - ease(C01((s - .8) / .2)) }, now, dt);
+        if (w < .8) B.pose({ x: 0, y: MID[1] + .015 * (1 - gr), heading: 0, roll: Math.sin(spin) * .4 * (1 - gr), flap: lerp(1.45, .06, ease(C01((s - .42) / .58))), tuck: .55 * (1 - gr), bend: .35 * (1 - gr), scale: WB * lerp(.8, 1, gr), wingScale: lerp(.55, 1, gr), thin: lerp(.12, 1, sm((s - .4) / .4)), shadow: .16 * gr, shadowOff: [5, -8] }); });
+      C.group.visible = false;
+      await L.tween(850, (s, now, dt) => { ph += dt * lerp(3, 22, s); const k = ease(s); L.focusAt = [0, MID[1]];
+        B.pose({ x: MID[0], y: MID[1] + .02 * k, heading: 0, flap: .06 * (1 - k) + (.3 + .45 * (.5 - .5 * Math.cos(ph))) * sm(s * 1.6), scale: lerp(WB, WL, k), bend: Math.cos(ph) * .2 * k, shadow: .16, shadowOff: [5, -8] }); });
     },
     // and flies out of the ring to your hand, becoming your cursor again
     async flyOff(getMouse) {
