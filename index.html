@@ -31,6 +31,102 @@
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,600;9..144,900&family=Playfair+Display:wght@900&family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Inter:wght@200;400;500;600;700;800&family=Instrument+Serif:ital@0;1&family=Patrick+Hand&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;1,6..96,400;1,6..96,500&family=Hanken+Grotesk:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500&family=Fraunces:ital,opsz,wght,SOFT,WONK@1,9..144,400,100,1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/",
+  "cannon-es": "./vendor/cannon-es/cannon-es.js"
+} }
+</script>
+<!-- code, all at once (tools/make_preload.py) -->
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/world.js">
+<link rel="modulepreload" href="vendor/three/build/three.module.js">
+<link rel="modulepreload" href="js/device.js">
+<link rel="modulepreload" href="js/mobile-list.js">
+<link rel="modulepreload" href="js/webp-list.js">
+<link rel="modulepreload" href="js/eye.js">
+<link rel="modulepreload" href="js/plan.js">
+<link rel="modulepreload" href="js/data.js">
+<link rel="modulepreload" href="js/namemorph.js">
+<link rel="modulepreload" href="js/swarmword.js">
+<link rel="modulepreload" href="js/flock-gl.js">
+<link rel="modulepreload" href="js/ending.js">
+<link rel="modulepreload" href="js/eyelids.js">
+<link rel="modulepreload" href="js/contact.js">
+<link rel="modulepreload" href="js/clothes-real.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="js/case-real.js">
+<link rel="modulepreload" href="js/thin.js">
+<link rel="modulepreload" href="js/loader.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/loaders/KTX2Loader.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/utils/WorkerPool.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/libs/ktx-parse.module.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/libs/zstddec.module.js">
+<link rel="modulepreload" href="js/ktx2-list.js">
+<link rel="modulepreload" href="js/under-list.js">
+<link rel="modulepreload" href="js/centre-real.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" href="js/lounge-real.js">
+<link rel="modulepreload" href="js/fine.js">
+<link rel="modulepreload" href="js/lounge-light.js">
+<link rel="modulepreload" href="js/models-light.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/shaders/CopyShader.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/postprocessing/OutputPass.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/shaders/OutputShader.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/shaders/FXAAShader.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/objects/Reflector.js">
+<link rel="modulepreload" href="js/creature3d.js">
+<link rel="modulepreload" href="vendor/three/examples/jsm/environments/RoomEnvironment.js">
+<link rel="modulepreload" href="js/butterfly.js">
+<link rel="modulepreload" href="js/desk.js">
+<link rel="modulepreload" href="vendor/cannon-es/cannon-es.js">
+<link rel="modulepreload" href="js/after-hours.js">
+<link rel="modulepreload" href="js/lounge-room.js">
+<link rel="modulepreload" href="js/true-colour.js">
+<link rel="modulepreload" href="js/lounge-table.js">
+<link rel="modulepreload" href="js/fuse.js">
+<link rel="modulepreload" href="js/lounge-decks.js">
+<link rel="modulepreload" href="js/lounge-drop.js">
+<link rel="modulepreload" href="js/lounge-more.js">
+<link rel="modulepreload" href="js/lounge-beats.js">
+<link rel="modulepreload" href="js/lounge-listen.js">
+<link rel="modulepreload" href="js/lounge-score.js">
+<link rel="modulepreload" href="js/bank-hall.js">
+<link rel="modulepreload" href="js/turntable-real.js">
+<link rel="modulepreload" href="js/library-hall.js">
+<link rel="modulepreload" href="js/lounge-crowd.js">
+<link rel="modulepreload" href="js/lounge-people.js">
+<link rel="modulepreload" href="js/lounge-own.js">
+<link rel="modulepreload" href="js/lounge-genres.js">
+<link rel="modulepreload" href="js/doorwall.js">
+<link rel="modulepreload" href="js/ceiling-eye.js">
+<link rel="modulepreload" href="js/weave-wall.js">
+<link rel="modulepreload" href="js/lanterns.js">
+<link rel="modulepreload" href="js/ryndia-extras.js">
+<link rel="modulepreload" href="js/runway-real.js">
+<link rel="modulepreload" href="js/reader.js">
+<link rel="modulepreload" href="js/studio-hall.js">
+<link rel="modulepreload" href="js/identity-hall.js">
+<link rel="modulepreload" href="js/truck-real.js">
+<link rel="modulepreload" href="js/lot-real.js">
+<link rel="modulepreload" href="js/street-real.js">
+<link rel="modulepreload" href="js/materials.js">
+<link rel="modulepreload" href="js/cursor.js">
+<link rel="modulepreload" href="js/metamorph.js">
+<link rel="modulepreload" href="js/sound.js">
+<link rel="modulepreload" href="js/music.js">
+<link rel="modulepreload" href="js/tour.js">
+<link rel="modulepreload" href="js/count.js">
+<!-- /code -->
 <script>
 /* (2026-11-29) the first things the museum needs start downloading while the code is still arriving: the Rotunda's light, Hall 01's light, the museum model */
 (function () { try {
@@ -39,15 +135,8 @@
   var km = { 'bake_rot_shell': 1, 'bake_packaging_shell': 1, 'bake_packaging_floor': 1 };
   var files = ['bake_rot_shell', 'bake_rot_floor', 'bake_cp_shell', 'bake_packaging_shell', 'bake_packaging_floor'].map(function (n) { return (((mob && km[n]) || n === 'bake_rot_shell') ? 'km/' : 'k/') + 'assets/museum/' + n + '.jpg.ktx2'; });
   files.push('assets/museum/museum-glb.wasm');
-  files.forEach(function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = f; document.head.appendChild(l); });
+  files.forEach(function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.fetchPriority = 'low'; l.href = f; document.head.appendChild(l); });
 } catch (e) {} })();
-</script>
-<script type="importmap">
-{ "imports": {
-  "three": "./vendor/three/build/three.module.js",
-  "three/addons/": "./vendor/three/examples/jsm/",
-  "cannon-es": "./vendor/cannon-es/cannon-es.js"
-} }
 </script>
 </head>
 <body data-state="intro">
